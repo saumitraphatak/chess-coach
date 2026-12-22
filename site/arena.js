@@ -99,7 +99,7 @@
   }
 
   async function fetchProfile(username) {
-    const key = "cc_arena_" + lc(username);
+    const key = "cc_arena_v2_" + lc(username); // v2: deep book, all time classes
     try {
       const cached = JSON.parse(localStorage.getItem(key) || "null");
       if (cached && Date.now() - cached._ts < 7 * 864e5) return cached;
