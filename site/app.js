@@ -808,7 +808,7 @@
     const sf = stockfish.formats[fmt];
     const label = fmt[0].toUpperCase() + fmt.slice(1);
     const icon = fmt === "rapid" ? "⏱️" : fmt === "blitz" ? "⚡" : "🚀";
-    const chartColor = fmt === "rapid" ? "#10b981" : fmt === "blitz" ? "#f59e0b" : "#38bdf8";
+    const chartColor = fmt === "rapid" ? "#6db36b" : fmt === "blitz" ? "#d4a853" : "#7aa8bf";
     if (!f || !f.games) {
       root.innerHTML = `<div class="page-header"><div><h1 class="page-title">${icon} ${label} Deep-Dive Analysis</h1><p class="page-subtitle">No standard ${label} games found for <strong>@${esc(full.username)}</strong> in the loaded timeframe. Try switching the timeframe to <em>All Time</em> above.</p></div></div>`;
       return;

@@ -602,7 +602,7 @@
     const ring = (pct) => {
       const pts = [];
       for (let i = 0; i < n; i++) pts.push(pt(i, pct).map((v) => v.toFixed(1)).join(","));
-      return `<polygon points="${pts.join(" ")}" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="1" />`;
+      return `<polygon points="${pts.join(" ")}" fill="none" stroke="rgba(212,168,83,0.2)" stroke-width="1" />`;
     };
     const poly = (axes, fill, stroke) => {
       const pts = axes.map((a, i) => pt(i, a.value).map((v) => v.toFixed(1)).join(",")).join(" ");
@@ -613,22 +613,22 @@
       const [lx, ly] = pt(i, 122);
       const anchor = Math.abs(lx - cx) < 15 ? "middle" : (lx > cx ? "start" : "end");
       return `
-        <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="rgba(148,163,184,0.18)" stroke-width="1" />
-        <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="${anchor}" fill="#cbd5e1" font-size="11.5" font-weight="600">${esc(a.label)}</text>
+        <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="rgba(212,168,83,0.18)" stroke-width="1" />
+        <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="${anchor}" fill="#e8dfd1" font-size="11.5" font-weight="600">${esc(a.label)}</text>
       `;
     }).join("");
 
     const dots = primaryAxes.map((a, i) => {
       const [x, y] = pt(i, a.value);
-      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#10b981" stroke="#0b1120" stroke-width="1.5" />`;
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#6db36b" stroke="#14110e" stroke-width="1.5" />`;
     }).join("");
 
     return `
       <svg viewBox="0 0 350 310" style="width:100%;max-width:390px;display:block;margin:0 auto">
         ${[25, 50, 75, 100].map(ring).join("")}
         ${spokes}
-        ${compareAxes ? poly(compareAxes, "rgba(245,158,11,0.14)", "#f59e0b") : ""}
-        ${poly(primaryAxes, "rgba(16,185,129,0.22)", "#10b981")}
+        ${compareAxes ? poly(compareAxes, "rgba(212,168,83,0.16)", "#d4a853") : ""}
+        ${poly(primaryAxes, "rgba(109,179,107,0.22)", "#6db36b")}
         ${dots}
       </svg>
     `;
