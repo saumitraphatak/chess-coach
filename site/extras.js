@@ -12,7 +12,8 @@
   const MiniChess = window.MiniChess;
   const Bots = window.ChessBots;
   const ChessUI = window.ChessUI;
-  const X = window.CHESS_EXTRAS || {};
+  const getX = () => window.CHESS_EXTRAS || {};
+  const getUser = () => (window.CHESS_DATA && window.CHESS_DATA.full && window.CHESS_DATA.full.username) || "saumitraphatak";
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -30,25 +31,29 @@
   }
 
   // Register Ghost Bots into ChessArena so they also appear in Play a Bot & Bot Arena
-  if (window.ChessArena && window.ChessArena._state && Array.isArray(X.ghosts)) {
-    const st = window.ChessArena._state;
-    X.ghosts.forEach((gh) => {
-      st.profiles[gh.id] = {
-        username: gh.id,
-        display: gh.name,
-        flag: "👻",
-        rating: gh.rating,
-        ratings: { rapid: gh.rating },
-        book: gh.book,
-        record: gh.record,
-        topOpenings: gh.topOpenings,
-        gamesUsed: gh.gamesUsed,
-        params: gh.params,
-        _ts: Date.now(),
-      };
-      st.status[gh.id] = "ok";
-    });
+  function registerGhosts() {
+    const X = getX();
+    if (window.ChessArena && window.ChessArena._state && Array.isArray(X.ghosts)) {
+      const st = window.ChessArena._state;
+      X.ghosts.forEach((gh) => {
+        st.profiles[gh.id] = {
+          username: gh.id,
+          display: gh.name,
+          flag: "👻",
+          rating: gh.rating,
+          ratings: { rapid: gh.rating },
+          book: gh.book,
+          record: gh.record,
+          topOpenings: gh.topOpenings,
+          gamesUsed: gh.gamesUsed,
+          params: gh.params,
+          _ts: Date.now(),
+        };
+        st.status[gh.id] = "ok";
+      });
+    }
   }
+  registerGhosts();
 
   // Shared stop-timers hook called by app.js on navigation
   let rivalTimer = null;
@@ -73,7 +78,7 @@
 
   /* ==================== 1. PLAY YOUR OWN GHOST ==================== */
   const ghostState = {
-    selectedId: (X.ghosts && X.ghosts[2] && X.ghosts[2].id) || (X.ghosts && X.ghosts[0] && X.ghosts[0].id) || "",
+    selectedId: "",
     myColor: "w",
     game: null,
     bot: null,
@@ -92,7 +97,8 @@
   };
 
   function renderGhostPage(root, navigateFn) {
-    const ghosts = X.ghosts || [];
+    const ghosts = getX().ghosts || [];
+    if (!ghostState.selectedId && ghosts.length) ghostState.selectedId = (ghosts[2] || ghosts[0]).id;
     const active = !!ghostState.game;
     const gh = ghostState.ghostObj || ghosts.find((g) => g.id === ghostState.selectedId) || ghosts[0];
     const isHumanTurn = active && !ghostState.over && !ghostState.thinking && ghostState.game.turn() === ghostState.myColor;
@@ -284,7 +290,7 @@
   }
 
   function startGhostMatch(root, navigateFn) {
-    const ghosts = X.ghosts || [];
+    const ghosts = getX().ghosts || [];
     const gh = ghosts.find((g) => g.id === ghostState.selectedId) || ghosts[0];
     if (!gh) return;
     ghostState.ghostObj = gh;
@@ -379,7 +385,8 @@
   }
 
   function renderBrilliancePage(root) {
-    const all = X.brilliance || [];
+    const all = getX().brilliance || [];
+    const isBrowser = !!(window.CHESS_DATA && window.CHESS_DATA.stockfish && window.CHESS_DATA.stockfish.browser_mode);
     const motifs = [...new Set(all.map((p) => p.motif))];
     const list = brilState.motif === "all" ? all : all.filter((p) => p.motif === brilState.motif);
     if (brilState.idx >= list.length) brilState.idx = 0;
@@ -390,7 +397,7 @@
         <div>
           <h1 class="page-title">✨ Find Your Own Brilliance</h1>
           <p class="page-subtitle">
-            <strong>${all.length} Stockfish-verified winning shots</strong> from your actual victories. Can you spot the same sacrifices and killer moves that Past You found?
+            <strong>${all.length} ${isBrowser ? "checkmate-finish shots" : "Stockfish-verified winning shots"}</strong> from <strong>@${esc(getUser())}</strong>'s actual victories. Can you spot the killer blows Past You found?
           </p>
         </div>
         <div class="tag good" style="font-size:14px;padding:7px 14px">
@@ -405,7 +412,7 @@
         </div>
       </div>
 
-      ${!pz ? `<div class="card">No brilliance positions available.</div>` : `
+      ${!pz ? `<div class="card">No brilliance positions found in the loaded games. Try loading a wider timeframe above!</div>` : `
         <div class="trainer-grid">
           <div class="board-shell">
             <div class="board-top-bar">
@@ -414,7 +421,7 @@
             </div>
             <div id="bril-board"></div>
             <div class="board-bottom-bar">
-              <span><strong>saumitraphatak</strong> (${pz.my_rating}) • ${pz.color === "white" ? "White to move" : "Black to move"}</span>
+              <span><strong>${esc(getUser())}</strong> (${pz.my_rating}) • ${pz.color === "white" ? "White to move" : "Black to move"}</span>
               <span>
                 <button class="btn tiny" id="br-flip">⇅ Flip</button>
                 Move ${pz.move_number}
@@ -628,7 +635,7 @@
   }
 
   function renderDnaPage(root) {
-    const dna = X.dna;
+    const dna = getX().dna;
     if (!dna) { root.innerHTML = `<div class="card">Chess DNA data not found.</div>`; return; }
 
     const years = Object.keys(dna.radar);
@@ -823,7 +830,7 @@
   }
 
   function renderRivalsPage(root) {
-    const rv = X.rivals;
+    const rv = getX().rivals;
     if (!rv) { root.innerHTML = `<div class="card">Rivals data not found.</div>`; return; }
 
     const rawRows = rv[rivalState.tab] || [];
@@ -967,7 +974,7 @@
         const row = rows[parseInt(b.dataset.rvplay, 10)];
         if (!row || !row.sample_game) return;
         rivalState.replayGame = row.sample_game;
-        rivalState.replayTitle = `saumitraphatak (${row.sample_game.my_rating}) vs ${row.opponent} (${row.sample_game.opp_rating})`;
+        rivalState.replayTitle = `${getUser()} (${row.sample_game.my_rating}) vs ${row.opponent} (${row.sample_game.opp_rating})`;
         rivalState._pos = buildPositions(row.sample_game.moves);
         rivalState.ply = 0;
         rivalState.flipped = row.sample_game.color === "black";
@@ -1024,7 +1031,7 @@
   }
 
   function renderWrappedPage(root) {
-    const wr = X.wrapped;
+    const wr = getX().wrapped;
     if (!wr) { root.innerHTML = `<div class="card">Career Wrapped data not found.</div>`; return; }
 
     const p = wr.periods[wrapState.period] || wr.periods.all;
@@ -1042,7 +1049,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">🗓️ Career Wrapped</h1>
-          <p class="page-subtitle">Your Chess.com story from 2020 to 2026 — milestones, streaks, hours at the board, and signature victories.</p>
+          <p class="page-subtitle"><strong>@${esc(getUser())}</strong>'s Chess.com story — milestones, streaks, hours at the board, and signature victories.</p>
         </div>
       </div>
 
@@ -1056,7 +1063,7 @@
       <div class="wrapped-hero">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
           <div>
-            <div style="font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--emerald);font-weight:700;margin-bottom:4px">SAUMITRAPHATAK WRAPPED</div>
+            <div style="font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--emerald);font-weight:700;margin-bottom:4px">${esc(getUser().toUpperCase())} WRAPPED</div>
             <h2 style="font-size:30px;font-weight:800;letter-spacing:-0.025em;margin-bottom:6px">${esc(p.label)}</h2>
             <p style="color:var(--text-muted);font-size:14px">
               <strong>${p.games.toLocaleString()}</strong> standard games • <strong>${p.total_moves.toLocaleString()}</strong> moves played • ~<strong>${p.est_hours.toLocaleString()} hours</strong> at the board
@@ -1125,7 +1132,7 @@
         <div class="card-header">
           <div>
             <h2 class="card-title">🏆 Signature Win of ${esc(p.label)}</h2>
-            <span class="card-note">${esc(sig.date)} • ${sig.tc.toUpperCase()} • saumitraphatak (${sig.my_rating}) vs ${esc(sig.opponent)} (${sig.opp_rating}) • ${esc(sig.opening)}${sig.my_acc ? ` • ${sig.my_acc}% acc` : ""}</span>
+            <span class="card-note">${esc(sig.date)} • ${sig.tc.toUpperCase()} • ${esc(getUser())} (${sig.my_rating}) vs ${esc(sig.opponent)} (${sig.opp_rating}) • ${esc(sig.opening)}${sig.my_acc ? ` • ${sig.my_acc}% acc` : ""}</span>
           </div>
           <a class="pill-link ${navigator.onLine ? "" : "disabled"}" href="${esc(sig.url)}" target="_blank" rel="noopener" style="padding:5px 10px;font-size:12px">Chess.com ↗</a>
         </div>
@@ -1178,6 +1185,20 @@
     root.querySelectorAll("[data-wply]").forEach((b) => b.addEventListener("click", () => setW(parseInt(b.dataset.wply, 10))));
   }
 
+  function resetState() {
+    stopTimers();
+    const ghosts = getX().ghosts || [];
+    ghostState.selectedId = ghosts.length ? (ghosts[2] || ghosts[0]).id : "";
+    ghostState.game = null; ghostState.bot = null; ghostState.ghostObj = null;
+    ghostState.moves = []; ghostState.sel = null; ghostState.dests = []; ghostState.lastMove = null; ghostState.over = false;
+    brilState.motif = "all"; brilState.idx = 0; resetBrilMove();
+    const dnaYears = Object.keys((getX().dna && getX().dna.radar) || {}).filter((k) => k !== "all");
+    dnaState.year = "all"; dnaState.compareYear = dnaYears[0] || "none"; dnaState.mapKey = "mate_delivered";
+    rivalState.tab = "most_played"; rivalState.search = ""; rivalState.replayGame = null; rivalState.ply = 0;
+    wrapState.period = "all"; wrapState._cachedPeriod = null; wrapState.ply = 0;
+    registerGhosts();
+  }
+
   window.ChessExtras = {
     renderGhostPage,
     renderBrilliancePage,
@@ -1185,5 +1206,7 @@
     renderRivalsPage,
     renderWrappedPage,
     stopTimers,
+    registerGhosts,
+    resetState,
   };
 })();

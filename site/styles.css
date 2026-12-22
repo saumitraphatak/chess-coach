@@ -1082,9 +1082,79 @@ button.arena-chip.sel { border-color: var(--sky); background: rgba(56,189,248,0.
   .ghost-grid { grid-template-columns: 1fr; }
 }
 
+/* Player Switcher Bar (top of every page) */
+.player-switcher {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 11px 16px;
+  margin-bottom: 20px;
+}
+.ps-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ps-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  flex-wrap: wrap;
+}
+.ps-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--emerald);
+  box-shadow: 0 0 8px var(--emerald);
+}
+.ps-dot.live { background: var(--sky); box-shadow: 0 0 8px var(--sky); }
+.ps-label { color: var(--text-muted); font-size: 12.5px; }
+.ps-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  justify-content: flex-end;
+}
+.ps-input { min-width: 195px; padding: 7px 11px; font-size: 13px; }
+.ps-range { padding: 7px 9px; font-size: 12.5px; }
+.ps-btn { padding: 7px 13px; font-size: 12.5px; }
+.ps-progress-wrap { margin-top: 10px; }
+.ps-progress {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.ps-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--sky), var(--emerald));
+  border-radius: 99px;
+  transition: width 0.2s ease;
+}
+.ps-status {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 5px;
+}
+.ps-error {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--rose-bg);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  color: #fecdd3;
+  font-size: 12.5px;
+}
+
 /* Print / export: clean report, no chrome */
 @media print {
-  .sidebar, .mobile-topbar, .nav-scrim, #chart-tooltip,
+  .sidebar, .mobile-topbar, .nav-scrim, #chart-tooltip, .player-switcher,
   .btn, .pill-link, .controls-row, .seg-group, .stat-strip, .rule-check-btn { display: none !important; }
   .app-shell { display: block; }
   .main-content { padding: 0; max-width: none; }

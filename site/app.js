@@ -1,20 +1,55 @@
 (function () {
-  const { full, stockfish, highlights } = window.CHESS_DATA;
-  const activity = (typeof window !== "undefined" && window.CHESS_ACTIVITY) ? window.CHESS_ACTIVITY : null;
+  const defaultBundle = {
+    username: window.CHESS_DATA.full.username,
+    isDefault: true,
+    data: window.CHESS_DATA,
+    activity: (typeof window !== "undefined" && window.CHESS_ACTIVITY) ? window.CHESS_ACTIVITY : null,
+    extras: (typeof window !== "undefined" && window.CHESS_EXTRAS) ? window.CHESS_EXTRAS : null,
+  };
+  let full = defaultBundle.data.full;
+  let stockfish = defaultBundle.data.stockfish;
+  let highlights = defaultBundle.data.highlights;
+  let activity = defaultBundle.activity;
+  let isDefaultProfile = true;
   const root = document.getElementById("page-root");
 
-  // Populate sidebar badges
-  document.getElementById("sidebar-username").textContent = full.profile.username || "saumitraphatak";
-  document.getElementById("badge-rapid").textContent = full.formats.rapid.current_rating;
-  document.getElementById("badge-blitz").textContent = full.formats.blitz.current_rating;
-  document.getElementById("badge-bullet").textContent = full.formats.bullet.current_rating;
-  document.getElementById("badge-puzzles").textContent = stockfish.puzzles.length;
-  const badgeTheater = document.getElementById("badge-theater");
-  if (badgeTheater && highlights && highlights.games) badgeTheater.textContent = highlights.games.length;
-  const badgeBril = document.getElementById("badge-brilliance");
-  if (badgeBril && window.CHESS_EXTRAS && window.CHESS_EXTRAS.brilliance) badgeBril.textContent = window.CHESS_EXTRAS.brilliance.length;
-  document.getElementById("sidebar-meta").textContent =
-    `${full.total_standard_3formats.toLocaleString()} games • ${stockfish.total_games_analyzed} SF19 deep`;
+  function syncSidebarAndSwitcher() {
+    const uname = full.profile.username || full.username || "saumitraphatak";
+    document.title = `${uname}'s Chess Coach — ${full.total_standard_3formats.toLocaleString()} Games Analyzed`;
+    document.getElementById("sidebar-username").textContent = uname;
+    document.getElementById("badge-rapid").textContent = full.formats.rapid.current_rating || "—";
+    document.getElementById("badge-blitz").textContent = full.formats.blitz.current_rating || "—";
+    document.getElementById("badge-bullet").textContent = full.formats.bullet.current_rating || "—";
+    document.getElementById("badge-puzzles").textContent = stockfish.puzzles.length;
+    const badgeTheater = document.getElementById("badge-theater");
+    if (badgeTheater && highlights && highlights.games) badgeTheater.textContent = highlights.games.length;
+    const badgeBril = document.getElementById("badge-brilliance");
+    if (badgeBril && window.CHESS_EXTRAS && window.CHESS_EXTRAS.brilliance) badgeBril.textContent = window.CHESS_EXTRAS.brilliance.length;
+    const badgeGhost = document.getElementById("badge-ghost");
+    if (badgeGhost && window.CHESS_EXTRAS && window.CHESS_EXTRAS.ghosts) badgeGhost.textContent = window.CHESS_EXTRAS.ghosts.length;
+    const pillText = document.getElementById("engine-pill-text");
+    if (pillText) pillText.textContent = stockfish.browser_mode ? "Live Browser Mode • Chess.com API" : "Stockfish 19 + Full Archive";
+    document.getElementById("sidebar-meta").textContent = stockfish.browser_mode
+      ? `${full.total_standard_3formats.toLocaleString()} games • Live API`
+      : `${full.total_standard_3formats.toLocaleString()} games • ${stockfish.total_games_analyzed} SF19 deep`;
+
+    const psCur = document.getElementById("ps-current");
+    if (psCur) psCur.textContent = `@${uname}`;
+    const psTag = document.getElementById("ps-mode-tag");
+    if (psTag) {
+      psTag.textContent = stockfish.browser_mode
+        ? `Live Browser • ${full.total_standard_3formats.toLocaleString()} games`
+        : `Full Archive + SF19 • ${full.total_standard_3formats.toLocaleString()} games`;
+      psTag.className = stockfish.browser_mode ? "tag good" : "tag info";
+    }
+    const psDot = document.getElementById("ps-dot");
+    if (psDot) psDot.classList.toggle("live", !!stockfish.browser_mode);
+    const psReset = document.getElementById("ps-reset-btn");
+    if (psReset) psReset.classList.toggle("hidden", isDefaultProfile);
+    const psShare = document.getElementById("ps-share-btn");
+    if (psShare) psShare.classList.toggle("hidden", isDefaultProfile);
+  }
+  syncSidebarAndSwitcher();
 
   // State
   let currentPage = "overview";
@@ -369,7 +404,7 @@
         <div>
           <h1 class="page-title">Coach's Executive Report</h1>
           <p class="page-subtitle">
-            Full analysis of <strong>${ov.games.toLocaleString()}</strong> standard Chess.com games across Rapid, Blitz &amp; Bullet + Stockfish 19 deep tactical audit on ${stockfish.total_games_analyzed} recent games.
+            Full analysis of <strong>${ov.games.toLocaleString()}</strong> standard Chess.com games for <strong>@${esc(full.profile.username)}</strong> across Rapid, Blitz &amp; Bullet${stockfish.browser_mode ? " (computed live in your browser)" : ` + Stockfish 19 deep tactical audit on ${stockfish.total_games_analyzed} recent games`}.
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -535,25 +570,32 @@
 
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">Stockfish 19 Mistake Motifs</h2>
-            <button class="btn primary" id="btn-go-trainer">Practice ${stockfish.puzzles.length} Puzzles →</button>
+            <h2 class="card-title">${stockfish.browser_mode ? "✨ Interactive Puzzles &amp; Engine Audit" : "Stockfish 19 Mistake Motifs"}</h2>
+            <button class="btn primary" id="btn-go-trainer">${stockfish.browser_mode ? "Try Your Brilliance Shots →" : `Practice ${stockfish.puzzles.length} Puzzles →`}</button>
           </div>
-          <div class="bar-list">
-            ${topMotifs.map(([name, cnt], idx) => `
-              <div class="bar-row">
-                <div class="bar-top">
-                  <span class="bar-label">${esc(name)}</span>
-                  <span class="bar-val">${cnt} instances</span>
+          ${stockfish.browser_mode ? `
+            <div class="feedback-box info" style="margin-bottom:10px">
+              <strong>Live Browser Mode:</strong> All archive stats, openings, tilt curves, activity heatmaps, Rivals, Chess DNA, Career Wrapped, and Ghost Bots are computed live in your browser.<br/>
+              Deep Stockfish 19 blunder motifs run locally via Python — in the meantime, test yourself on your own checkmate finishes in <strong>✨ Find Brilliance</strong>!
+            </div>
+          ` : `
+            <div class="bar-list">
+              ${topMotifs.map(([name, cnt], idx) => `
+                <div class="bar-row">
+                  <div class="bar-top">
+                    <span class="bar-label">${esc(name)}</span>
+                    <span class="bar-val">${cnt} instances</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill ${idx === 0 ? "rose" : idx < 3 ? "amber" : "sky"}" style="width:${(100 * cnt / maxMotif).toFixed(1)}%"></div>
+                  </div>
                 </div>
-                <div class="bar-track">
-                  <div class="bar-fill ${idx === 0 ? "rose" : idx < 3 ? "amber" : "sky"}" style="width:${(100 * cnt / maxMotif).toFixed(1)}%"></div>
-                </div>
-              </div>
-            `).join("")}
-          </div>
-          <p class="card-note" style="margin-top:14px">
-            Based on ${sfOv.moves_analyzed.toLocaleString()} player moves evaluated at Depth ${stockfish.depth} across ${sfOv.games_analyzed} recent games (${stockfish.formats.rapid.games_analyzed} Rapid, ${stockfish.formats.blitz.games_analyzed} Blitz, ${stockfish.formats.bullet.games_analyzed} Bullet).
-          </p>
+              `).join("")}
+            </div>
+            <p class="card-note" style="margin-top:14px">
+              Based on ${sfOv.moves_analyzed.toLocaleString()} player moves evaluated at Depth ${stockfish.depth} across ${sfOv.games_analyzed} recent games (${stockfish.formats.rapid.games_analyzed} Rapid, ${stockfish.formats.blitz.games_analyzed} Blitz, ${stockfish.formats.bullet.games_analyzed} Bullet).
+            </p>
+          `}
         </div>
       </div>
 
@@ -591,7 +633,7 @@
     root.querySelectorAll("[data-jump]").forEach((el) => {
       el.addEventListener("click", () => navigate(el.dataset.jump));
     });
-    document.getElementById("btn-go-trainer").addEventListener("click", () => navigate("trainer"));
+    document.getElementById("btn-go-trainer").addEventListener("click", () => navigate(stockfish.browser_mode ? "brilliance" : "trainer"));
     const pbBtn = document.getElementById("btn-go-playbook");
     if (pbBtn) pbBtn.addEventListener("click", () => navigate("playbook"));
     const printBtn = document.getElementById("btn-print");
@@ -608,6 +650,10 @@
     const label = fmt[0].toUpperCase() + fmt.slice(1);
     const icon = fmt === "rapid" ? "⏱️" : fmt === "blitz" ? "⚡" : "🚀";
     const chartColor = fmt === "rapid" ? "#10b981" : fmt === "blitz" ? "#f59e0b" : "#38bdf8";
+    if (!f || !f.games) {
+      root.innerHTML = `<div class="page-header"><div><h1 class="page-title">${icon} ${label} Deep-Dive Analysis</h1><p class="page-subtitle">No standard ${label} games found for <strong>@${esc(full.username)}</strong> in the loaded timeframe. Try switching the timeframe to <em>All Time</em> above.</p></div></div>`;
+      return;
+    }
 
     const motifs = Object.entries(sf.motifs).slice(0, 8);
     const maxMotif = Math.max(...motifs.map((m) => m[1]), 1);
@@ -620,10 +666,10 @@
         <div>
           <h1 class="page-title">${icon} ${label} Deep-Dive Analysis</h1>
           <p class="page-subtitle">
-            All <strong>${f.games.toLocaleString()}</strong> ${label} games (2020–2026) + Stockfish 19 audit of your ${sf.games_analyzed} most recent ${label} games.
+            All <strong>${f.games.toLocaleString()}</strong> ${label} games for <strong>@${esc(full.username)}</strong>${stockfish.browser_mode ? " (analyzed live in your browser)" : ` + Stockfish 19 audit of your ${sf.games_analyzed} most recent ${label} games`}.
           </p>
         </div>
-        <button class="btn primary" id="btn-fmt-puzzles">Practice ${label} Mistakes (${stockfish.puzzles.filter(p => p.tc === fmt).length}) →</button>
+        <button class="btn primary" id="btn-fmt-puzzles">${stockfish.browser_mode ? "✨ Find Brilliance →" : `Practice ${label} Mistakes (${stockfish.puzzles.filter(p => p.tc === fmt).length}) →`}</button>
       </div>
 
       <div class="kpi-grid">
@@ -667,7 +713,7 @@
         <div id="rating-chart-box"></div>
       </div>
 
-      <div class="grid-2">
+      ${stockfish.browser_mode ? "" : `<div class="grid-2">
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">Phase Accuracy (Stockfish 19)</h2>
@@ -730,7 +776,7 @@
             `).join("")}
           </div>
         </div>
-      </div>
+      </div>`}
 
       <div class="grid-2">
         <div class="card">
@@ -899,6 +945,7 @@
 
     ChessUI.renderRatingChart(document.getElementById("rating-chart-box"), f.rating_history, chartColor);
     document.getElementById("btn-fmt-puzzles").addEventListener("click", () => {
+      if (stockfish.browser_mode) { navigate("brilliance"); return; }
       trainerState.fmt = fmt;
       trainerState.motif = "all";
       trainerState.phase = "all";
@@ -1452,6 +1499,30 @@
   }
 
   function renderTrainerPage() {
+    if (stockfish.browser_mode && !stockfish.puzzles.length) {
+      root.innerHTML = `
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">🎯 Personalized Tactics &amp; Blunder Lab</h1>
+            <p class="page-subtitle">Deep blunder detection requires Stockfish 19 running locally.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="feedback-box info">
+            <strong>Live Browser Mode (@${esc(full.username)}):</strong> Your full stats, openings, tilt analysis, Game Theater, Rivals, Chess DNA, Career Wrapped, and Ghost Bots are all live! Stockfish 19 deep blunder puzzles aren't computed in the browser because evaluating hundreds of games at depth 15 requires native Stockfish.
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn primary" id="tr-go-bril">✨ Try Your Checkmate Puzzles in Find Brilliance →</button>
+            <button class="btn" id="tr-go-default">↩ Switch back to @saumitraphatak (150 SF19 Puzzles)</button>
+          </div>
+        </div>
+      `;
+      const b1 = document.getElementById("tr-go-bril");
+      if (b1) b1.addEventListener("click", () => navigate("brilliance"));
+      const b2 = document.getElementById("tr-go-default");
+      if (b2) b2.addEventListener("click", () => resetToDefaultProfile());
+      return;
+    }
     const allMotifs = [...new Set(stockfish.puzzles.map((p) => p.motif))].sort();
     const list = getFilteredPuzzles();
     if (trainerState.currentIdx >= list.length) trainerState.currentIdx = 0;
@@ -1526,7 +1597,7 @@
             </div>
             <div id="trainer-board"></div>
             <div class="board-bottom-bar">
-              <span><strong>saumitraphatak</strong> (${pz.my_rating}) • ${pz.color === "white" ? "White to move" : "Black to move"}</span>
+              <span><strong>${esc(full.username)}</strong> (${pz.my_rating}) • ${pz.color === "white" ? "White to move" : "Black to move"}</span>
               <span>
                 <button class="btn tiny" id="btn-flip" title="Flip board">⇅ Flip</button>
                 Move ${pz.move_number}
@@ -1936,12 +2007,13 @@
     if (theaterState.ply < 0) theaterState.ply = 0;
     const cur = positions[theaterState.ply];
     const flipped = (typeof theaterState.flipOverride === "boolean") ? theaterState.flipOverride : (game.color === "black");
+    const meName = full.username || "saumitraphatak";
     const topPlayer = flipped
-      ? (game.color === "white" ? `saumitraphatak (${game.my_rating})` : `${game.opponent} (${game.opp_rating})`)
-      : (game.color === "white" ? `${game.opponent} (${game.opp_rating})` : `saumitraphatak (${game.my_rating})`);
+      ? (game.color === "white" ? `${meName} (${game.my_rating})` : `${game.opponent} (${game.opp_rating})`)
+      : (game.color === "white" ? `${game.opponent} (${game.opp_rating})` : `${meName} (${game.my_rating})`);
     const botPlayer = flipped
-      ? (game.color === "white" ? `${game.opponent} (${game.opp_rating})` : `saumitraphatak (${game.my_rating})`)
-      : (game.color === "white" ? `saumitraphatak (${game.my_rating})` : `${game.opponent} (${game.opp_rating})`);
+      ? (game.color === "white" ? `${game.opponent} (${game.opp_rating})` : `${meName} (${game.my_rating})`)
+      : (game.color === "white" ? `${meName} (${game.my_rating})` : `${game.opponent} (${game.opp_rating})`);
 
     const rows = [];
     for (let i = 0; i < game.moves.length; i += 2) {
@@ -2218,6 +2290,122 @@
     }
   });
 
-  // Initial render
+  /* ==================== LIVE PLAYER SWITCHER ==================== */
+  function applyProfile(bundle) {
+    stopTheaterTimer();
+    window.CHESS_DATA = bundle.data;
+    window.CHESS_ACTIVITY = bundle.activity;
+    window.CHESS_EXTRAS = bundle.extras;
+    full = bundle.data.full;
+    stockfish = bundle.data.stockfish;
+    highlights = bundle.data.highlights;
+    activity = bundle.activity;
+    isDefaultProfile = !!bundle.isDefault;
+
+    theaterState.cat = "all"; theaterState.idx = 0; theaterState.ply = 0;
+    theaterState._cacheId = null; theaterState._cachePos = []; theaterState.flipOverride = null;
+    trainerState.fmt = "all"; trainerState.motif = "all"; trainerState.phase = "all"; trainerState.status = "all"; trainerState.currentIdx = 0;
+    resetPuzzleInteraction();
+    openingsState.search = ""; openingsState.sortKey = null;
+    if (window.ChessExtras && window.ChessExtras.resetState) window.ChessExtras.resetState();
+    syncSidebarAndSwitcher();
+    render();
+  }
+
+  function resetToDefaultProfile() {
+    const psErr = document.getElementById("ps-error");
+    const psProg = document.getElementById("ps-progress-wrap");
+    const psIn = document.getElementById("ps-username");
+    if (psErr) psErr.classList.add("hidden");
+    if (psProg) psProg.classList.add("hidden");
+    if (psIn) psIn.value = "";
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete("user");
+      u.searchParams.delete("range");
+      window.history.replaceState({}, "", u.toString());
+    } catch (e) { /* file:// */ }
+    applyProfile(defaultBundle);
+  }
+
+  async function triggerLiveLoad(username, monthsLimit) {
+    if (!window.ChessLiveLoader) return;
+    const clean = String(username || "").trim();
+    if (!clean) return;
+    if (clean.toLowerCase() === defaultBundle.username.toLowerCase()) {
+      resetToDefaultProfile();
+      return;
+    }
+    const psProg = document.getElementById("ps-progress-wrap");
+    const psFill = document.getElementById("ps-fill");
+    const psStatus = document.getElementById("ps-status");
+    const psErr = document.getElementById("ps-error");
+    const psBtn = document.getElementById("ps-load-btn");
+
+    if (psErr) psErr.classList.add("hidden");
+    if (psProg) psProg.classList.remove("hidden");
+    if (psBtn) { psBtn.disabled = true; psBtn.textContent = "Loading…"; }
+
+    try {
+      const bundle = await window.ChessLiveLoader.loadUserProfile(clean, monthsLimit, (p, msg) => {
+        if (psFill) psFill.style.width = `${p}%`;
+        if (psStatus) psStatus.textContent = msg;
+      });
+      applyProfile(bundle);
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set("user", bundle.username);
+        if (monthsLimit != null) u.searchParams.set("range", String(monthsLimit));
+        window.history.replaceState({}, "", u.toString());
+      } catch (e) { /* file:// */ }
+      setTimeout(() => { if (psProg) psProg.classList.add("hidden"); }, 1200);
+    } catch (err) {
+      if (psProg) psProg.classList.add("hidden");
+      if (psErr) {
+        psErr.textContent = err && err.message ? err.message : String(err);
+        psErr.classList.remove("hidden");
+      }
+    } finally {
+      if (psBtn) { psBtn.disabled = false; psBtn.textContent = "Analyze My Stats"; }
+    }
+  }
+
+  const psForm = document.getElementById("ps-form");
+  if (psForm) {
+    psForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const u = (document.getElementById("ps-username") || {}).value || "";
+      const r = parseInt((document.getElementById("ps-range") || {}).value || "12", 10);
+      triggerLiveLoad(u, r);
+    });
+  }
+  const psReset = document.getElementById("ps-reset-btn");
+  if (psReset) psReset.addEventListener("click", resetToDefaultProfile);
+  const psShare = document.getElementById("ps-share-btn");
+  if (psShare) {
+    psShare.addEventListener("click", () => {
+      const url = window.location.href;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => {
+          psShare.textContent = "✅ Copied!";
+          setTimeout(() => { psShare.textContent = "🔗 Share"; }, 1600);
+        });
+      }
+    });
+  }
+
+  // Initial render (and auto-load ?user=<username> if present in URL)
   render();
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qUser = params.get("user");
+    if (qUser && qUser.toLowerCase() !== defaultBundle.username.toLowerCase()) {
+      const qRange = params.get("range") != null ? parseInt(params.get("range"), 10) : 12;
+      const inEl = document.getElementById("ps-username");
+      const selEl = document.getElementById("ps-range");
+      if (inEl) inEl.value = qUser;
+      if (selEl && !isNaN(qRange)) selEl.value = String(qRange);
+      triggerLiveLoad(qUser, isNaN(qRange) ? 12 : qRange);
+    }
+  } catch (e) { /* ignore */ }
 })();

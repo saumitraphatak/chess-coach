@@ -80,7 +80,7 @@
         <button class="nav-item" data-page="ghost">
           <span class="nav-ico">👻</span>
           <span>Play Your Ghost</span>
-          <span class="nav-badge accent">4</span>
+          <span class="nav-badge accent" id="badge-ghost">4</span>
         </button>
         <button class="nav-item" data-page="brilliance">
           <span class="nav-ico">✨</span>
@@ -104,13 +104,39 @@
       <div class="sidebar-footer">
         <div class="engine-pill">
           <span class="dot"></span>
-          <span>Stockfish 19 + Full Archive</span>
+          <span id="engine-pill-text">Stockfish 19 + Full Archive</span>
         </div>
         <div class="meta-small" id="sidebar-meta">12,844 standard games</div>
       </div>
     </aside>
 
     <main class="main-content">
+      <div class="player-switcher" id="player-switcher">
+        <div class="ps-bar">
+          <div class="ps-who">
+            <span class="ps-dot" id="ps-dot"></span>
+            <span class="ps-label">Stats for</span>
+            <strong id="ps-current">@saumitraphatak</strong>
+            <span class="tag info" id="ps-mode-tag">Full Archive + SF19</span>
+          </div>
+          <form class="ps-form" id="ps-form">
+            <input class="input-search ps-input" id="ps-username" placeholder="Try your Chess.com username…" autocomplete="off" aria-label="Chess.com username" />
+            <select class="select-box ps-range" id="ps-range" aria-label="Time range">
+              <option value="12" selected>Last 12 mo (Fast)</option>
+              <option value="24">Last 24 mo</option>
+              <option value="0">All Time</option>
+            </select>
+            <button type="submit" class="btn primary ps-btn" id="ps-load-btn">Analyze My Stats</button>
+            <button type="button" class="btn tiny hidden" id="ps-share-btn" title="Copy shareable link for this user">🔗 Share</button>
+            <button type="button" class="btn tiny hidden" id="ps-reset-btn" title="Switch back to Saumitra's full archive">↩ saumitraphatak</button>
+          </form>
+        </div>
+        <div class="ps-progress-wrap hidden" id="ps-progress-wrap">
+          <div class="ps-progress"><div class="ps-fill" id="ps-fill" style="width:0%"></div></div>
+          <div class="ps-status" id="ps-status"></div>
+        </div>
+        <div class="ps-error hidden" id="ps-error"></div>
+      </div>
       <div id="page-root"></div>
     </main>
   </div>
@@ -125,6 +151,7 @@
   <script src="arena.js"></script>
   <script src="extras-data.js"></script>
   <script src="extras.js"></script>
+  <script src="live-loader.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
