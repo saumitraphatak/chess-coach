@@ -1,0 +1,440 @@
+/*
+ * arena.js — "Bot Arena": a watchable tournament between bots modelled on your
+ * friends' real chess.com games. Fetches each player's ratings + recent games
+ * (client-side), builds an opening book + strength from them (bots.js), then
+ * runs a round-robin you watch move-by-move.
+ *
+ * window.ChessArena.render(rootEl)  — draws the page
+ * Pure helpers (testable without a browser): buildBook, scheduleRR, simulate
+ */
+(function () {
+  "use strict";
+  const MiniChess = window.MiniChess;
+  const Bots = window.ChessBots;
+  const ChessUI = window.ChessUI;
+
+  const DEFAULT_LINEUP = ["atharva8896", "thamba_re", "Impregnable_Castle", "oliverQueen100"];
+  const STD = { rapid: 1, blitz: 1, bullet: 1 };
+
+  const S = {
+    usernames: DEFAULT_LINEUP.slice(),
+    profiles: {},        // username(lower) -> profile
+    status: {},          // username(lower) -> 'idle'|'loading'|'ok'|'error:<msg>'
+    format: "rr",
+    botStyle: "like",    // like | equal | chaos
+    schedule: [],        // [{w,b}] indices into usernames
+    gi: 0,
+    match: null,
+    standings: {},       // username -> {pts,w,d,l}
+    results: [],         // {w,b,result,reason,moves,fen}
+    speed: 600,
+    running: false,
+    timer: null,
+    built: false,
+    replay: null,        // {moves, idx} when reviewing a finished game
+  };
+
+  /* ---------------- chess.com fetch + profile building ---------------- */
+  const api = (p) => `https://api.chess.com/pub${p}`;
+  const lc = (u) => String(u).trim().toLowerCase();
+
+  async function jget(url) {
+    const r = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+
+  // Parse SAN move tokens out of a PGN movetext.
+  function parsePgnMoves(pgn) {
+    if (!pgn) return [];
+    let body = pgn.replace(/\[[^\]]*\]/g, " ");        // drop headers
+    body = body.replace(/\{[^}]*\}/g, " ");            // drop comments
+    body = body.replace(/\$\d+/g, " ");                // NAGs
+    body = body.replace(/\d+\s*\.(\.\.)?/g, " ");       // move numbers
+    body = body.replace(/(1-0|0-1|1\/2-1\/2|\*)\s*$/,""); // result
+    return body.split(/\s+/).filter((t) => t && /[a-hKQRBNO]/.test(t));
+  }
+
+  // Build opening book (the player's own moves, <=16 plies) + W/L record + top openings.
+  function buildBook(games, username) {
+    const me = lc(username);
+    const book = {};
+    const record = { w: 0, l: 0, d: 0 };
+    const openings = {};
+    let used = 0;
+    for (const game of games) {
+      const tc = game.time_class;
+      if (tc && !STD[tc]) continue;
+      const white = game.white || {}, black = game.black || {};
+      const amWhite = lc(white.username) === me;
+      const amBlack = lc(black.username) === me;
+      if (!amWhite && !amBlack) continue;
+      const myColor = amWhite ? "w" : "b";
+      // record
+      const myRes = (amWhite ? white.result : black.result);
+      if (myRes === "win") record.w++;
+      else if (["agreed", "repetition", "stalemate", "insufficient", "timevsinsufficient", "50move"].includes(myRes)) record.d++;
+      else record.l++;
+      // opening name from eco url
+      if (game.eco) { const nm = decodeURIComponent(game.eco.split("/").pop() || "").replace(/-/g, " ").replace(/\d.*$/, "").trim(); if (nm) openings[nm] = (openings[nm] || 0) + 1; }
+      // book
+      const sans = parsePgnMoves(game.pgn);
+      if (!sans.length) continue;
+      const g = new MiniChess();
+      for (let i = 0; i < sans.length && i < 16; i++) {
+        const sideToMove = g.turn();
+        const keyBefore = Bots.bookKey(g.fen());
+        const m = g.moveSan(sans[i]);
+        if (!m) break;
+        if (sideToMove === myColor) {
+          const uci = m.fromName + m.toName + (m.promotion || "");
+          (book[keyBefore] = book[keyBefore] || {});
+          book[keyBefore][uci] = (book[keyBefore][uci] || 0) + 1;
+        }
+      }
+      used++;
+    }
+    const topOpenings = Object.entries(openings).sort((a, b) => b[1] - a[1]).slice(0, 3).map((x) => x[0]);
+    return { book, record, topOpenings, gamesUsed: used };
+  }
+
+  async function fetchProfile(username) {
+    const key = "cc_arena_" + lc(username);
+    try {
+      const cached = JSON.parse(localStorage.getItem(key) || "null");
+      if (cached && Date.now() - cached._ts < 7 * 864e5) return cached;
+    } catch (e) { /* ignore */ }
+
+    const stats = await jget(api(`/player/${lc(username)}/stats`));
+    let prof = {};
+    try { prof = await jget(api(`/player/${lc(username)}`)); } catch (e) { /* optional */ }
+    const ratings = {
+      rapid: stats.chess_rapid && stats.chess_rapid.last && stats.chess_rapid.last.rating,
+      blitz: stats.chess_blitz && stats.chess_blitz.last && stats.chess_blitz.last.rating,
+      bullet: stats.chess_bullet && stats.chess_bullet.last && stats.chess_bullet.last.rating,
+    };
+    const rating = ratings.rapid || ratings.blitz || ratings.bullet || 1200;
+
+    const arch = await jget(api(`/player/${lc(username)}/games/archives`));
+    const urls = (arch.archives || []).slice(-3);
+    let games = [];
+    for (let i = urls.length - 1; i >= 0 && games.length < 120; i--) {
+      try { const d = await jget(urls[i]); games = games.concat(d.games || []); } catch (e) { /* skip month */ }
+    }
+    const { book, record, topOpenings, gamesUsed } = buildBook(games, username);
+    const profile = {
+      username: lc(username), display: prof.name || username, flag: flagFromUrl(prof.country),
+      rating, ratings, book, record, topOpenings, gamesUsed, _ts: Date.now(),
+    };
+    try { localStorage.setItem(key, JSON.stringify(profile)); } catch (e) { /* quota */ }
+    return profile;
+  }
+
+  function flagFromUrl(countryUrl) {
+    if (!countryUrl) return "";
+    const code = countryUrl.split("/").pop();
+    if (!code || code.length !== 2) return "";
+    return code.replace(/./g, (c) => String.fromCodePoint(127397 + c.toUpperCase().charCodeAt(0)));
+  }
+
+  /* ---------------- tournament scheduling + simulation ---------------- */
+  // Double round-robin: each unordered pair plays twice (colours swapped).
+  function scheduleRR(n) {
+    const s = [];
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { s.push({ w: i, b: j }); s.push({ w: j, b: i }); }
+    return s;
+  }
+
+  function botFor(profile) {
+    if (S.botStyle === "equal") return Bots.makeBot(Object.assign({}, profile, { rating: 1500 }));
+    if (S.botStyle === "chaos") { const b = Bots.makeBot(profile); b._style = { depth: 1, blunder: 0.3, temp: 220 }; return b; }
+    return Bots.makeBot(profile);
+  }
+
+  function emptyStandings() {
+    const st = {};
+    S.usernames.forEach((u) => (st[lc(u)] = { pts: 0, w: 0, d: 0, l: 0, name: profileName(u) }));
+    return st;
+  }
+  function profileName(u) { const p = S.profiles[lc(u)]; return (p && p.display) || u; }
+
+  function applyResult(st, wUser, bUser, result) {
+    const W = st[lc(wUser)], B = st[lc(bUser)];
+    if (result === "1-0") { W.pts += 1; W.w++; B.l++; }
+    else if (result === "0-1") { B.pts += 1; B.w++; W.l++; }
+    else { W.pts += 0.5; B.pts += 0.5; W.d++; B.d++; }
+  }
+
+  // Fast, no-animation simulation of the whole schedule — used for "skip to results" and tests.
+  function simulate(profiles, usernames, style) {
+    const saveStyle = S.botStyle; if (style) S.botStyle = style;
+    const sched = scheduleRR(usernames.length);
+    const st = {}; usernames.forEach((u) => (st[lc(u)] = { pts: 0, w: 0, d: 0, l: 0, name: (profiles[lc(u)] && profiles[lc(u)].display) || u }));
+    const games = [];
+    for (const pair of sched) {
+      const wU = usernames[pair.w], bU = usernames[pair.b];
+      const m = Bots.newGame(botFor(profiles[lc(wU)]), botFor(profiles[lc(bU)]), { maxPlies: 160 });
+      const r = m.playToEnd();
+      applyResult(st, wU, bU, r.result);
+      games.push({ w: wU, b: bU, result: r.result, reason: r.reason, plies: r.moves.length });
+    }
+    S.botStyle = saveStyle;
+    const table = Object.entries(st).map(([u, v]) => Object.assign({ user: u }, v)).sort((a, b) => b.pts - a.pts);
+    return { table, games };
+  }
+
+  window.ChessArena = {
+    render, buildBook, scheduleRR, simulate, parsePgnMoves,
+    _state: S,
+  };
+
+  /* ---------------- UI ---------------- */
+  let ROOT = null;
+  function render(root) {
+    ROOT = root;
+    const anyLoading = Object.values(S.status).some((s) => s === "loading");
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">🏟️ Bot Arena — Friends' Tournament</h1>
+          <p class="page-subtitle">Bots modelled on your friends' real Chess.com games (their openings + strength from their rating) play a round-robin you can watch. Add usernames, build the bots, then start.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h2 class="card-title">Lineup</h2>
+          <div class="seg-group" id="arena-style">
+            ${[["like", "Play like them"], ["equal", "Equal strength"], ["chaos", "Chaos"]].map(([k, l]) => `<button class="seg-btn ${S.botStyle === k ? "active" : ""}" data-style="${k}">${l}</button>`).join("")}
+          </div>
+        </div>
+        <div class="arena-chips" id="arena-chips">
+          ${S.usernames.map((u, i) => {
+            const stt = S.status[lc(u)] || "idle";
+            const badge = stt === "ok" ? "✅" : stt === "loading" ? "⏳" : stt && stt.startsWith("error") ? "⚠️" : "";
+            return `<span class="arena-chip ${stt.startsWith("error") ? "err" : ""}">${badge} ${esc(u)} <button class="chip-x" data-rm="${i}" title="Remove">×</button></span>`;
+          }).join("")}
+        </div>
+        <div class="arena-add">
+          <input class="input-search" id="arena-input" placeholder="Add a chess.com username…" />
+          <button class="btn" id="arena-add-btn">Add</button>
+          <button class="btn primary" id="arena-build" ${anyLoading ? "disabled" : ""}>${anyLoading ? "Fetching…" : "Build bots"}</button>
+        </div>
+        <p class="card-note" style="margin-top:8px">Needs internet the first time (data is fetched from Chess.com and cached). 2–8 players.</p>
+        ${Object.values(S.status).some((s) => s && s.startsWith("error")) ? `<p class="card-note" style="color:var(--rose)">Some usernames couldn't be fetched — check spelling, or that the profile is public.</p>` : ""}
+      </div>
+
+      ${S.built ? botCardsHTML() : ""}
+      ${S.built ? tournamentHTML() : ""}
+    `;
+    wire();
+  }
+
+  function botCardsHTML() {
+    return `<div class="grid-3" id="arena-cards">${S.usernames.map((u) => {
+      const p = S.profiles[lc(u)];
+      if (!p) return "";
+      const tier = Bots.strengthFor(p.rating);
+      const star = tier.depth >= 2 && tier.blunder <= 0.05 ? "★★★" : tier.depth >= 2 ? "★★" : "★";
+      return `
+        <div class="fmt-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <strong>${p.flag ? p.flag + " " : ""}${esc(p.display)}</strong>
+            <span class="tag info">${p.rating}</span>
+          </div>
+          <div class="card-note">@${esc(p.username)} • ${p.record.w}W/${p.record.l}L/${p.record.d}D · ${p.gamesUsed} games</div>
+          <div style="margin:6px 0;font-size:12px">Strength ${star}</div>
+          <div style="font-size:12px;color:var(--text-muted)">${(p.topOpenings || []).slice(0, 3).map(esc).join(" • ") || "—"}</div>
+        </div>`;
+    }).join("")}</div>`;
+  }
+
+  function tournamentHTML() {
+    const champ = tournamentDone() ? [...Object.values(S.standings)].sort((a, b) => b.pts - a.pts)[0] : null;
+    const cur = S.schedule[S.gi];
+    return `
+      <div class="grid-2" style="align-items:start">
+        <div class="card board-shell">
+          <div class="board-top-bar">
+            ${cur ? `<span><strong>${esc(profileName(S.usernames[cur.w]))}</strong> (W) vs <strong>${esc(profileName(S.usernames[cur.b]))}</strong> (B)</span>` : `<span>Tournament</span>`}
+            <span class="tag info">Game ${Math.min(S.gi + 1, S.schedule.length)}/${S.schedule.length}</span>
+          </div>
+          <div id="arena-board"></div>
+          <div class="arena-controls">
+            ${!S.running
+              ? `<button class="btn primary" id="arena-start">${S.gi === 0 && S.results.length === 0 ? "▶ Start" : "▶ Resume"}</button>`
+              : `<button class="btn" id="arena-pause">⏸ Pause</button>`}
+            <button class="btn tiny" id="arena-skipgame">Skip game</button>
+            <button class="btn tiny" id="arena-skipall">Skip to results</button>
+            <button class="btn tiny" id="arena-reset">Reset</button>
+            <label class="arena-speed">Speed
+              <input type="range" id="arena-speed" min="80" max="1200" step="40" value="${1280 - S.speed}">
+            </label>
+          </div>
+          <div class="arena-movelist mono" id="arena-moves"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">${champ ? "🏆 Champion: " + esc(champ.name) : "Standings"}</h2></div>
+          <div class="table-wrap"><table><thead><tr><th>#</th><th>Player</th><th>Pts</th><th>W</th><th>D</th><th>L</th></tr></thead>
+            <tbody>${[...Object.values(S.standings)].sort((a, b) => b.pts - a.pts).map((r, i) => `
+              <tr><td>${i + 1}</td><td>${esc(r.name)}</td><td><strong>${r.pts}</strong></td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td></tr>`).join("")}</tbody></table></div>
+          <div style="margin-top:14px;font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em">Results</div>
+          <div class="arena-results">${S.results.map((g, i) => `
+            <button class="arena-result" data-replay="${i}">
+              ${esc(profileName(g.w))} <span class="mono">${g.result}</span> ${esc(profileName(g.b))}
+              <span style="color:var(--text-dim)"> · ${esc(g.reason)}</span>
+            </button>`).join("") || `<span class="card-note">No games played yet.</span>`}</div>
+        </div>
+      </div>`;
+  }
+
+  function tournamentDone() { return S.results.length >= S.schedule.length && S.schedule.length > 0; }
+
+  function drawBoard(fen, lastMove, flip) {
+    const el = document.getElementById("arena-board");
+    if (el && ChessUI) ChessUI.renderBoard(el, { fen: fen || new MiniChess().fen(), flipped: !!flip, lastMove: lastMove || null, interactive: false });
+  }
+
+  function renderMoves(moves) {
+    const el = document.getElementById("arena-moves");
+    if (!el) return;
+    let html = "";
+    for (let i = 0; i < moves.length; i += 2) {
+      html += `<span class="mv">${Math.floor(i / 2) + 1}.</span> ${esc(moves[i].san)} ${moves[i + 1] ? esc(moves[i + 1].san) : ""} `;
+    }
+    el.innerHTML = html;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function startMatch() {
+    const cur = S.schedule[S.gi];
+    if (!cur) return;
+    const wU = S.usernames[cur.w], bU = S.usernames[cur.b];
+    S.match = Bots.newGame(botFor(S.profiles[lc(wU)]), botFor(S.profiles[lc(bU)]), { maxPlies: 180 });
+    const flip = false;
+    drawBoard(S.match.fen(), null, flip);
+    renderMoves([]);
+  }
+
+  function tick() {
+    if (!S.running || !S.match) return;
+    const mv = S.match.step();
+    const last = mv ? { from: mv.uci.slice(0, 2), to: mv.uci.slice(2, 4) } : null;
+    drawBoard(S.match.fen(), last, false);
+    renderMoves(S.match.moves);
+    if (S.match.over) {
+      const cur = S.schedule[S.gi];
+      recordFinished(cur, S.match);
+      S.gi++;
+      if (S.gi >= S.schedule.length) { S.running = false; render(ROOT); return; }
+      render(ROOT); // refresh standings
+      startMatch();
+      S.timer = setTimeout(tick, Math.max(400, S.speed));
+    } else {
+      S.timer = setTimeout(tick, S.speed);
+    }
+  }
+
+  function recordFinished(cur, match) {
+    const wU = S.usernames[cur.w], bU = S.usernames[cur.b];
+    applyResult(S.standings, wU, bU, match.result);
+    S.results.push({ w: wU, b: bU, result: match.result, reason: match.reason, moves: match.moves.slice() });
+  }
+
+  function skipCurrentGame() {
+    if (!S.match) startMatch();
+    S.match.playToEnd();
+    const cur = S.schedule[S.gi];
+    recordFinished(cur, S.match);
+    S.gi++;
+    S.match = null;
+    if (S.gi < S.schedule.length) startMatch();
+    render(ROOT);
+  }
+
+  function skipAll() {
+    stopTimer(); S.running = false;
+    while (S.gi < S.schedule.length) {
+      if (!S.match) startMatch();
+      S.match.playToEnd();
+      recordFinished(S.schedule[S.gi], S.match);
+      S.gi++; S.match = null;
+    }
+    render(ROOT);
+  }
+
+  function stopTimer() { if (S.timer) { clearTimeout(S.timer); S.timer = null; } }
+
+  function resetTournament() {
+    stopTimer();
+    S.running = false; S.gi = 0; S.match = null; S.results = [];
+    S.schedule = scheduleRR(S.usernames.length);
+    S.standings = emptyStandings();
+    render(ROOT);
+  }
+
+  async function buildBots() {
+    S.built = false;
+    for (const u of S.usernames) S.status[lc(u)] = S.profiles[lc(u)] ? "ok" : "loading";
+    render(ROOT);
+    await Promise.all(S.usernames.map(async (u) => {
+      if (S.profiles[lc(u)]) { S.status[lc(u)] = "ok"; return; }
+      try { S.profiles[lc(u)] = await fetchProfile(u); S.status[lc(u)] = "ok"; }
+      catch (e) { S.status[lc(u)] = "error:" + (e.message || "failed"); }
+    }));
+    const ok = S.usernames.filter((u) => S.profiles[lc(u)]);
+    if (ok.length >= 2) {
+      S.usernames = ok;               // drop unfetchable players
+      S.schedule = scheduleRR(S.usernames.length);
+      S.standings = emptyStandings();
+      S.built = true; S.gi = 0; S.results = [];
+    }
+    render(ROOT);
+  }
+
+  function wire() {
+    const el = (id) => document.getElementById(id);
+    ROOT.querySelectorAll("#arena-style .seg-btn").forEach((b) => b.addEventListener("click", () => { S.botStyle = b.dataset.style; if (S.built) resetTournament(); else render(ROOT); }));
+    ROOT.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => {
+      const i = +b.dataset.rm; const u = S.usernames[i];
+      S.usernames.splice(i, 1); delete S.status[lc(u)]; S.built = false; render(ROOT);
+    }));
+    const addBtn = el("arena-add-btn"), input = el("arena-input");
+    const doAdd = () => { const v = input.value.trim(); if (v && S.usernames.length < 8 && !S.usernames.some((x) => lc(x) === lc(v))) { S.usernames.push(v); S.built = false; render(ROOT); } };
+    if (addBtn) addBtn.addEventListener("click", doAdd);
+    if (input) input.addEventListener("keydown", (e) => { if (e.key === "Enter") doAdd(); });
+    const build = el("arena-build"); if (build) build.addEventListener("click", buildBots);
+
+    const start = el("arena-start"); if (start) start.addEventListener("click", () => { S.running = true; if (!S.match) startMatch(); render(ROOT); stopTimer(); S.timer = setTimeout(tick, S.speed); });
+    const pause = el("arena-pause"); if (pause) pause.addEventListener("click", () => { S.running = false; stopTimer(); render(ROOT); });
+    const sg = el("arena-skipgame"); if (sg) sg.addEventListener("click", () => { S.running = false; stopTimer(); skipCurrentGame(); });
+    const sa = el("arena-skipall"); if (sa) sa.addEventListener("click", skipAll);
+    const rs = el("arena-reset"); if (rs) rs.addEventListener("click", resetTournament);
+    const sp = el("arena-speed"); if (sp) sp.addEventListener("input", (e) => { S.speed = 1280 - (+e.target.value); if (S.running) { stopTimer(); S.timer = setTimeout(tick, S.speed); } });
+
+    // draw current board state if a match is in progress / finished
+    if (S.built && (S.match || S.results.length)) {
+      if (S.match) { drawBoard(S.match.fen(), null, false); renderMoves(S.match.moves); }
+      else drawBoard(new MiniChess().fen(), null, false);
+    }
+
+    ROOT.querySelectorAll("[data-replay]").forEach((b) => b.addEventListener("click", () => openReplay(+b.dataset.replay)));
+  }
+
+  // Simple replay: step a finished game's moves on the board.
+  function openReplay(i) {
+    const g = S.results[i]; if (!g) return;
+    stopTimer(); S.running = false;
+    let idx = 0; const mc = new MiniChess();
+    const el = document.getElementById("arena-board");
+    const play = () => {
+      if (idx >= g.moves.length) return;
+      const mv = g.moves[idx++]; mc.move(mv.uci);
+      if (el) ChessUI.renderBoard(el, { fen: mc.fen(), interactive: false, lastMove: { from: mv.uci.slice(0, 2), to: mv.uci.slice(2, 4) } });
+      setTimeout(play, 350);
+    };
+    play();
+  }
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+})();

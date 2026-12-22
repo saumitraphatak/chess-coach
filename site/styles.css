@@ -716,6 +716,32 @@ th.th-sort.active { color: var(--sky); }
 }
 .heat-swatch { width: 16px; height: 12px; border-radius: 3px; display: inline-block; }
 
+/* Bot Arena */
+.arena-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.arena-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 999px; padding: 5px 10px; font-size: 13px;
+}
+.arena-chip.err { border-color: var(--rose); }
+.chip-x { background: none; border: 0; color: var(--text-dim); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
+.chip-x:hover { color: var(--rose); }
+.arena-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.arena-add .input-search { flex: 1; min-width: 180px; }
+.arena-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.arena-speed { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.arena-movelist {
+  font-size: 13px; line-height: 1.7; color: var(--text-muted);
+  max-height: 120px; overflow-y: auto; border-top: 1px solid var(--border); padding-top: 8px;
+}
+.arena-movelist .mv { color: var(--text-dim); margin-left: 4px; }
+.arena-results { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 300px; overflow-y: auto; }
+.arena-result {
+  text-align: left; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 7px 10px; font-size: 13px; color: var(--text); cursor: pointer;
+}
+.arena-result:hover { border-color: var(--sky); }
+
 /* Tooltip */
 .chart-tooltip {
   position: fixed;
