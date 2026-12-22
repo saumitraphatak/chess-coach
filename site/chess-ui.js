@@ -45,6 +45,14 @@ window.ChessUI = (function () {
     return { x: (col + 0.5) * 12.5, y: (row + 0.5) * 12.5 };
   }
 
+  const PIECE_NAMES = {
+    P: "white pawn", N: "white knight", B: "white bishop", R: "white rook", Q: "white queen", K: "white king",
+    p: "black pawn", n: "black knight", b: "black bishop", r: "black rook", q: "black queen", k: "black king",
+  };
+
+  // Remember keyboard focus square across full re-renders of the board.
+  let lastFocusSq = null;
+
   function renderBoard(container, opts) {
     const {
       fen,
@@ -53,13 +61,22 @@ window.ChessUI = (function () {
       hintSq = null,
       highlightGood = [],
       highlightBad = [],
-      arrows = [], // [{from, to, color}]
-      onSquareClick = null,
+      legalDests = [],       // [sqName] — squares the selected piece may move to
+      lastMove = null,       // {from, to} — highlight the move just played
+      arrows = [],           // [{from, to, color}]
+      onSquareClick = null,  // (sq, piece) => void
+      onMove = null,         // (fromSq, toSq) => void  (drag-and-drop / keyboard)
+      interactive = true,
     } = opts;
 
     const pieces = parseFEN(fen);
+    const destSet = new Set(legalDests);
     container.innerHTML = "";
     container.className = "chessboard";
+    container.setAttribute("role", "grid");
+    container.setAttribute("aria-label", "Chess board");
+
+    const squareEls = {};
 
     for (let visualRow = 0; visualRow < 8; visualRow++) {
       for (let visualCol = 0; visualCol < 8; visualCol++) {
@@ -67,14 +84,26 @@ window.ChessUI = (function () {
         const rNum = flipped ? visualRow + 1 : 8 - visualRow;
         const sq = FILES[fIdx] + rNum;
         const isLight = (fIdx + rNum) % 2 === 1;
+        const piece = pieces[sq] || null;
 
-        const el = document.createElement("div");
+        const el = document.createElement(interactive ? "button" : "div");
         el.className = "sq " + (isLight ? "light" : "dark");
         if (sq === selectedSq) el.classList.add("selected");
         if (sq === hintSq) el.classList.add("hint");
         if (highlightGood.includes(sq)) el.classList.add("good-sq");
         if (highlightBad.includes(sq)) el.classList.add("bad-sq");
+        if (lastMove && (sq === lastMove.from || sq === lastMove.to)) el.classList.add("last-move");
         el.dataset.sq = sq;
+        squareEls[sq] = el;
+
+        if (interactive) {
+          el.type = "button";
+          el.setAttribute("role", "gridcell");
+          const pieceDesc = piece ? PIECE_NAMES[piece] : "empty";
+          const destDesc = destSet.has(sq) ? (piece ? ", capture available" : ", legal move") : "";
+          el.setAttribute("aria-label", `${sq}, ${pieceDesc}${destDesc}`);
+          el.tabIndex = sq === (lastFocusSq || selectedSq) ? 0 : -1;
+        }
 
         if (visualRow === 7) {
           const fl = document.createElement("span");
@@ -89,14 +118,82 @@ window.ChessUI = (function () {
           el.appendChild(rk);
         }
 
-        if (pieces[sq]) {
-          el.insertAdjacentHTML("beforeend", PIECE_SVGS[pieces[sq]] || "");
+        if (piece) {
+          el.insertAdjacentHTML("beforeend", PIECE_SVGS[piece] || "");
         }
 
-        if (onSquareClick) {
-          el.addEventListener("click", () => onSquareClick(sq, pieces[sq] || null));
+        // Legal-move hint (shape, not just colour): dot for a quiet move, ring for a capture.
+        if (destSet.has(sq)) {
+          const hint = document.createElement("span");
+          hint.className = "move-hint" + (piece ? " capture" : "");
+          hint.setAttribute("aria-hidden", "true");
+          el.appendChild(hint);
         }
+
+        if (interactive && onSquareClick) {
+          el.addEventListener("click", () => { lastFocusSq = sq; onSquareClick(sq, pieces[sq] || null); });
+        }
+
+        // Drag-and-drop
+        if (interactive && onMove) {
+          if (piece) {
+            el.setAttribute("draggable", "true");
+            el.addEventListener("dragstart", (e) => {
+              e.dataTransfer.setData("text/plain", sq);
+              e.dataTransfer.effectAllowed = "move";
+              el.classList.add("dragging");
+            });
+            el.addEventListener("dragend", () => el.classList.remove("dragging"));
+          }
+          el.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; });
+          el.addEventListener("drop", (e) => {
+            e.preventDefault();
+            const from = e.dataTransfer.getData("text/plain");
+            if (from && from !== sq) { lastFocusSq = sq; onMove(from, sq); }
+          });
+        }
+
         container.appendChild(el);
+      }
+    }
+
+    // Ensure one square is always Tab-reachable (roving tabindex entry point).
+    if (interactive) {
+      const anyFocusable = Object.values(squareEls).some((el) => el.tabIndex === 0);
+      if (!anyFocusable) {
+        const entry = squareEls[selectedSq] || squareEls[lastFocusSq] || squareEls[flipped ? "e8" : "e1"] || Object.values(squareEls)[0];
+        if (entry) entry.tabIndex = 0;
+      }
+    }
+
+    // Keyboard: roving focus with arrow keys, Enter/Space activates (same as click).
+    if (interactive && (onSquareClick || onMove)) {
+      container.onkeydown = (e) => {
+        const cur = document.activeElement;
+        if (!cur || !cur.dataset || !cur.dataset.sq) return;
+        const sq = cur.dataset.sq;
+        let f = FILES.indexOf(sq[0]), r = parseInt(sq[1], 10) - 1;
+        const stepF = flipped ? -1 : 1, stepR = flipped ? -1 : 1;
+        if (e.key === "ArrowRight") f += stepF;
+        else if (e.key === "ArrowLeft") f -= stepF;
+        else if (e.key === "ArrowUp") r += stepR;
+        else if (e.key === "ArrowDown") r -= stepR;
+        else if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          lastFocusSq = sq;
+          if (onSquareClick) onSquareClick(sq, pieces[sq] || null);
+          return;
+        } else return;
+        e.preventDefault();
+        if (f < 0 || f > 7 || r < 0 || r > 7) return;
+        const next = FILES[f] + (r + 1);
+        if (squareEls[next]) { lastFocusSq = next; container.querySelectorAll(".sq").forEach((s) => (s.tabIndex = -1)); squareEls[next].tabIndex = 0; squareEls[next].focus(); }
+      };
+      // Restore keyboard focus position after a full re-render.
+      if (lastFocusSq && squareEls[lastFocusSq] && document.querySelector(".trainer-grid")) {
+        // only auto-refocus if the board already had focus within it
+        const active = document.activeElement;
+        if (active && active.classList && active.classList.contains("sq")) squareEls[lastFocusSq].focus();
       }
     }
 

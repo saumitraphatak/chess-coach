@@ -493,6 +493,14 @@ tr:hover td { background: rgba(255, 255, 255, 0.02); }
   display: grid;
   place-items: center;
   cursor: pointer;
+  /* reset default <button> styling (squares are now real buttons for a11y) */
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  appearance: none;
+  -webkit-appearance: none;
 }
 .sq.light { background: #e8edf4; }
 .sq.dark  { background: #7b93b0; }
@@ -500,6 +508,26 @@ tr:hover td { background: rgba(255, 255, 255, 0.02); }
 .sq.hint     { box-shadow: inset 0 0 0 4px #38bdf8; }
 .sq.good-sq  { background: #86efac !important; }
 .sq.bad-sq   { background: #fda4af !important; }
+.sq.last-move { box-shadow: inset 0 0 0 4px rgba(245, 158, 11, 0.55); }
+.sq.dragging .piece-svg { opacity: 0.35; }
+.sq:focus-visible { outline: 3px solid #38bdf8; outline-offset: -3px; z-index: 3; }
+
+/* Legal-move hints: dot for a quiet move, ring for a capture (shape, not colour alone) */
+.move-hint {
+  position: absolute;
+  width: 32%;
+  height: 32%;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.32);
+  pointer-events: none;
+}
+.move-hint.capture {
+  width: 90%;
+  height: 90%;
+  background: transparent;
+  border: 4px solid rgba(15, 23, 42, 0.32);
+  box-sizing: border-box;
+}
 
 .sq-coord-file {
   position: absolute;
