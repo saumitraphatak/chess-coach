@@ -1,0 +1,5 @@
+# Large generated/vendored assets (not needed to run the site)
+bin/
+data/all_games.json
+.DS_Store
+node_modules/

@@ -1,0 +1,1057 @@
+(function () {
+  const { full, stockfish } = window.CHESS_DATA;
+  const root = document.getElementById("page-root");
+
+  // Populate sidebar badges
+  document.getElementById("sidebar-username").textContent = full.profile.username || "saumitraphatak";
+  document.getElementById("badge-rapid").textContent = full.formats.rapid.current_rating;
+  document.getElementById("badge-blitz").textContent = full.formats.blitz.current_rating;
+  document.getElementById("badge-bullet").textContent = full.formats.bullet.current_rating;
+  document.getElementById("badge-puzzles").textContent = stockfish.puzzles.length;
+  document.getElementById("sidebar-meta").textContent =
+    `${full.total_standard_3formats.toLocaleString()} games • ${stockfish.total_games_analyzed} SF19 deep`;
+
+  // State
+  let currentPage = "overview";
+  const openingsState = { fmt: "overall", color: "white", mode: "most_played", search: "" };
+  const trainerState = {
+    fmt: "all",
+    motif: "all",
+    phase: "all",
+    currentIdx: 0,
+    selectedSq: null,
+    hintSq: null,
+    revealed: false,
+    feedback: null,
+    solvedIds: new Set(JSON.parse(localStorage.getItem("cc_solved_puzzles") || "[]")),
+  };
+
+  function saveSolved() {
+    localStorage.setItem("cc_solved_puzzles", JSON.stringify([...trainerState.solvedIds]));
+  }
+
+  function scoreClass(rate) {
+    if (rate >= 55) return "good";
+    if (rate >= 48) return "info";
+    if (rate >= 42) return "warn";
+    return "bad";
+  }
+
+  function barColor(rate) {
+    if (rate >= 55) return "";
+    if (rate >= 49) return "sky";
+    if (rate >= 44) return "amber";
+    return "rose";
+  }
+
+  function esc(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fmtEval(cp, mate) {
+    if (mate !== null && mate !== undefined) return (mate > 0 ? "+M" : "-M") + Math.abs(mate);
+    const v = (cp / 100).toFixed(2);
+    return cp >= 0 ? `+${v}` : v;
+  }
+
+  // Navigation
+  document.querySelectorAll("#main-nav .nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      navigate(btn.dataset.page);
+    });
+  });
+
+  function navigate(page) {
+    currentPage = page;
+    document.querySelectorAll("#main-nav .nav-item").forEach((b) => {
+      b.classList.toggle("active", b.dataset.page === page);
+    });
+    window.scrollTo({ top: 0, behavior: "instant" });
+    render();
+  }
+
+  function render() {
+    if (currentPage === "overview") renderOverview();
+    else if (["rapid", "blitz", "bullet"].includes(currentPage)) renderFormatPage(currentPage);
+    else if (currentPage === "openings") renderOpeningsPage();
+    else if (currentPage === "trainer") renderTrainerPage();
+  }
+
+  /* ==================== 1. OVERVIEW PAGE ==================== */
+  function renderOverview() {
+    const ov = full.formats.overall;
+    const rp = full.formats.rapid;
+    const bl = full.formats.blitz;
+    const bu = full.formats.bullet;
+    const sfOv = stockfish.formats.overall;
+
+    const topMotifs = Object.entries(sfOv.motifs).slice(0, 6);
+    const maxMotif = Math.max(...topMotifs.map((m) => m[1]), 1);
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Coach's Executive Report</h1>
+          <p class="page-subtitle">
+            Full analysis of <strong>${ov.games.toLocaleString()}</strong> standard Chess.com games across Rapid, Blitz &amp; Bullet + Stockfish 19 deep tactical audit on ${stockfish.total_games_analyzed} recent games.
+          </p>
+        </div>
+        <a class="pill-link" href="${esc(full.profile.url)}" target="_blank" rel="noopener">
+          View @${esc(full.profile.username)} on Chess.com ↗
+        </a>
+      </div>
+
+      <div class="grid-3">
+        ${["rapid", "blitz", "bullet"].map((fmt) => {
+          const f = full.formats[fmt];
+          const s = stockfish.formats[fmt];
+          const icon = fmt === "rapid" ? "⏱️" : fmt === "blitz" ? "⚡" : "🚀";
+          const label = fmt[0].toUpperCase() + fmt.slice(1);
+          return `
+            <div class="fmt-card" data-jump="${fmt}">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                <span style="font-weight:700;font-size:16px">${icon} ${label}</span>
+                <span class="tag info">${f.games.toLocaleString()} games</span>
+              </div>
+              <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px">
+                <span style="font-size:32px;font-weight:800;letter-spacing:-0.02em">${f.current_rating}</span>
+                <span style="font-size:13px;color:var(--amber);font-weight:600">Peak ${f.peak_rating}</span>
+              </div>
+              <div class="wdl-bar" style="margin-bottom:8px">
+                <div class="wdl-w" style="width:${f.win_rate}%"></div>
+                <div class="wdl-d" style="width:${f.draw_rate}%"></div>
+                <div class="wdl-l" style="width:${f.loss_rate}%"></div>
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted)">
+                <span>W ${f.win_rate}% • D ${f.draw_rate}% • L ${f.loss_rate}%</span>
+                <span>ACPL ${s.acpl}</span>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">💪 Your Core Strengths</h2>
+            <span class="tag good">Keep Leveraging</span>
+          </div>
+          <div class="insight-list">
+            <div class="insight-item">
+              <div class="insight-title">
+                <span>1. Rock-Solid Opening Phase</span>
+                <span class="tag good">ACPL ${sfOv.phase_acpl.opening}</span>
+              </div>
+              <div class="insight-body">
+                Stockfish 19 measures only <strong>${sfOv.phase_acpl.opening} ACPL</strong> and a <strong>${sfOv.phase_blunder_rate.opening}%</strong> blunder rate in your first 10 moves (33.1 in Rapid, 33.9 in Blitz). You consistently exit the opening with playable or better positions.
+              </div>
+            </div>
+            <div class="insight-item">
+              <div class="insight-title">
+                <span>2. Dominant Long-Game &amp; Endgame Grinder</span>
+                <span class="tag good">61.9% Rapid Score</span>
+              </div>
+              <div class="insight-body">
+                When games reach 36+ moves, your score jumps to <strong>${rp.length_buckets["Long / Endgame (36+ moves)"].score_rate}% in Rapid</strong>, <strong>${bl.length_buckets["Long / Endgame (36+ moves)"].score_rate}% in Blitz</strong>, and <strong>${ov.length_buckets["Long / Endgame (36+ moves)"].score_rate}% overall</strong>—far higher than your sub-35 move games (${ov.length_buckets["Medium (20-35 moves)"].score_rate}%).
+              </div>
+            </div>
+            <div class="insight-item">
+              <div class="insight-title">
+                <span>3. Lethal 1. c4 English Opening as White</span>
+                <span class="tag good">59.0% in Rapid</span>
+              </div>
+              <div class="insight-body">
+                While <strong>1. d4</strong> is your workhorse (4,337 games, 53.5%), your <strong>1. c4 English</strong> scores <strong>56.1% overall</strong> across 800 games—and a massive <strong>59.0% in Rapid</strong> (62.2% vs King's English, 66.7% in Four Knights Quiet Line).
+              </div>
+            </div>
+            <div class="insight-item">
+              <div class="insight-title">
+                <span>4. Strong Queenside Castling &amp; 1...c5 Benoni/Sicilian</span>
+                <span class="tag good">54.5% O-O-O</span>
+              </div>
+              <div class="insight-body">
+                You score <strong>${ov.castling.queenside.score_rate}%</strong> when castling queenside (vs ${ov.castling.kingside.score_rate}% kingside). As Black against 1. d4, <strong>1...c5 (Benoni)</strong> scores <strong>69.4% in Rapid</strong> and 52.1% overall.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🚨 Your Biggest Rating Leaks</h2>
+            <span class="tag bad">Fix First for +100 Elo</span>
+          </div>
+          <div class="insight-list">
+            <div class="insight-item weakness">
+              <div class="insight-title">
+                <span>1. Middlegame Blunder Spike (Moves 11–25)</span>
+                <span class="tag bad">ACPL ${sfOv.phase_acpl.middlegame}</span>
+              </div>
+              <div class="insight-body">
+                Your ACPL nearly <strong>triples</strong> from Opening (${sfOv.phase_acpl.opening}) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), with a <strong>${sfOv.phase_blunder_rate.middlegame}%</strong> blunder rate per move. Top Stockfish culprits: <strong>Hung Pieces (${sfOv.motifs["Hung Piece / En Prise"] || 0})</strong>, <strong>King Safety Checks (${sfOv.motifs["King Safety / Check Tactic"] || 0})</strong>, and <strong>Allowed Forks (${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0})</strong>.
+              </div>
+            </div>
+            <div class="insight-item weakness">
+              <div class="insight-title">
+                <span>2. Severe Tilt Drop After 2+ Losses</span>
+                <span class="tag bad">-10.5% in Rapid</span>
+              </div>
+              <div class="insight-body">
+                In Rapid, you score <strong>56.3%</strong> in a fresh session and <strong>58.4%</strong> after 2+ wins, but crash to <strong>47.5% after 2 losses</strong> and <strong>45.8% after 3+ losses</strong>. Stopping after 2 consecutive losses is the single easiest Elo gain in your profile.
+              </div>
+            </div>
+            <div class="insight-item weakness">
+              <div class="insight-title">
+                <span>3. Leaving Your King Uncastled (21% of Games)</span>
+                <span class="tag bad">48.4% Score</span>
+              </div>
+              <div class="insight-body">
+                Across 2,697 games where you didn't castle, your score drops to <strong>48.4%</strong> (and <strong>46.5% in Blitz</strong>). Prioritizing king safety before launching middlegame attacks directly cuts down your King Safety &amp; Allowed Checkmate blunders.
+              </div>
+            </div>
+            <div class="insight-item weakness">
+              <div class="insight-title">
+                <span>4. Specific Opening Leaks &amp; Bullet Timeouts</span>
+                <span class="tag warn">Actionable Fixes</span>
+              </div>
+              <div class="insight-body">
+                Patch these high-frequency leaks: <strong>1. c4 vs Agincourt</strong> (31.7% in 60 games), <strong>1. d4 d5 as Black in Rapid</strong> (47.7% in 222 games), <strong>Smith-Morra Accepted in Blitz</strong> (35.3% in 34 games), and <strong>Bullet flagging</strong> (22.0% of Bullet losses are on time).
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">3-Format Comparison Matrix</h2>
+            <span class="card-note">All ${ov.games.toLocaleString()} standard games</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>⏱️ Rapid</th>
+                  <th>⚡ Blitz</th>
+                  <th>🚀 Bullet</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Total Games</td><td>${rp.games.toLocaleString()}</td><td>${bl.games.toLocaleString()}</td><td>${bu.games.toLocaleString()}</td></tr>
+                <tr><td>Current / Peak Rating</td><td><strong>${rp.current_rating}</strong> / ${rp.peak_rating}</td><td><strong>${bl.current_rating}</strong> / ${bl.peak_rating}</td><td><strong>${bu.current_rating}</strong> / ${bu.peak_rating}</td></tr>
+                <tr><td>Score Rate (W + ½D)</td><td><span class="tag ${scoreClass(rp.score_rate)}">${rp.score_rate}%</span></td><td><span class="tag ${scoreClass(bl.score_rate)}">${bl.score_rate}%</span></td><td><span class="tag ${scoreClass(bu.score_rate)}">${bu.score_rate}%</span></td></tr>
+                <tr><td>White / Black Score</td><td>${rp.color_stats.white.score_rate}% / ${rp.color_stats.black.score_rate}%</td><td>${bl.color_stats.white.score_rate}% / ${bl.color_stats.black.score_rate}%</td><td>${bu.color_stats.white.score_rate}% / ${bu.color_stats.black.score_rate}%</td></tr>
+                <tr><td>Chess.com Avg Accuracy</td><td>${rp.accuracy.avg ?? "—"}%</td><td>${bl.accuracy.avg ?? "—"}%</td><td>${bu.accuracy.avg ?? "—"}%</td></tr>
+                <tr><td>Stockfish 19 ACPL</td><td>${stockfish.formats.rapid.acpl}</td><td>${stockfish.formats.blitz.acpl}</td><td>${stockfish.formats.bullet.acpl}</td></tr>
+                <tr><td>Blunders / Game (SF19)</td><td>${stockfish.formats.rapid.blunders_per_game}</td><td>${stockfish.formats.blitz.blunders_per_game}</td><td>${stockfish.formats.bullet.blunders_per_game}</td></tr>
+                <tr><td>Timeout % of Losses</td><td>${rp.time_trouble.timeout_loss_pct}%</td><td>${bl.time_trouble.timeout_loss_pct}%</td><td><span class="tag bad">${bu.time_trouble.timeout_loss_pct}%</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Stockfish 19 Mistake Motifs</h2>
+            <button class="btn primary" id="btn-go-trainer">Practice ${stockfish.puzzles.length} Puzzles →</button>
+          </div>
+          <div class="bar-list">
+            ${topMotifs.map(([name, cnt], idx) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label">${esc(name)}</span>
+                  <span class="bar-val">${cnt} instances</span>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill ${idx === 0 ? "rose" : idx < 3 ? "amber" : "sky"}" style="width:${(100 * cnt / maxMotif).toFixed(1)}%"></div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+          <p class="card-note" style="margin-top:14px">
+            Based on ${sfOv.moves_analyzed.toLocaleString()} player moves evaluated at Depth ${stockfish.depth} across ${sfOv.games_analyzed} recent games (${stockfish.formats.rapid.games_analyzed} Rapid, ${stockfish.formats.blitz.games_analyzed} Blitz, ${stockfish.formats.bullet.games_analyzed} Bullet).
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">🗓️ Personalized 4-Week Road to 2050+ Rapid / 2000 Blitz</h2>
+          <span class="tag info">Built from your data</span>
+        </div>
+        <div class="grid-2">
+          <div class="insight-item action">
+            <div class="insight-title"><span>Week 1: The "Blunder-Check" Middlegame Habit</span><span class="tag warn">Moves 11–25</span></div>
+            <div class="insight-body">Before every middlegame move, run a 3-second checklist: <em>Checks, Captures, Undefended Pieces</em>. Do 15 puzzles/day in the <strong>Tactics &amp; Blunder Lab</strong> filtered to <em>Hung Piece</em> and <em>Allowed Fork</em>.</div>
+          </div>
+          <div class="insight-item action">
+            <div class="insight-title"><span>Week 2: Enforce the 2-Loss Tilt Stop Rule</span><span class="tag warn">+60–80 Elo</span></div>
+            <div class="insight-body">Your data proves your win rate collapses after 2 straight losses (56.3% → 45.8% in Rapid). Hard rule: after 2 consecutive losses, stop rated games and review the 2 losses or do 5 puzzles instead.</div>
+          </div>
+          <div class="insight-item action">
+            <div class="insight-title"><span>Week 3: Patch Your 3 Biggest Opening Leaks</span><span class="tag warn">Repertoire</span></div>
+            <div class="insight-body">1) Learn a clean setup vs <strong>Agincourt (1. c4 e6)</strong>; 2) Against <strong>Smith-Morra (1. e4 c5 2. d4 cxd4 3. c3)</strong>, switch to the solid <strong>3...Nf6</strong> declined line instead of accepting; 3) Lean into <strong>1...c5 / 1...Nf6</strong> vs 1. d4 in Rapid or tighten your 1...d5 QGD lines.</div>
+          </div>
+          <div class="insight-item action">
+            <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">ACPL 90 → 50</span></div>
+            <div class="insight-body">You already outlast opponents into 36+ move endgames (61.9% Rapid score!), yet Stockfish flags <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong> (${stockfish.formats.rapid.phase_acpl.endgame} ACPL in Rapid endgames). Drill rook-endgame activity and passed-pawn calculation to convert even more winning positions cleanly.</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    root.querySelectorAll("[data-jump]").forEach((el) => {
+      el.addEventListener("click", () => navigate(el.dataset.jump));
+    });
+    document.getElementById("btn-go-trainer").addEventListener("click", () => navigate("trainer"));
+  }
+
+  /* ==================== 2. FORMAT ANALYSIS PAGES (RAPID / BLITZ / BULLET) ==================== */
+  function renderFormatPage(fmt) {
+    const f = full.formats[fmt];
+    const sf = stockfish.formats[fmt];
+    const label = fmt[0].toUpperCase() + fmt.slice(1);
+    const icon = fmt === "rapid" ? "⏱️" : fmt === "blitz" ? "⚡" : "🚀";
+    const chartColor = fmt === "rapid" ? "#10b981" : fmt === "blitz" ? "#f59e0b" : "#38bdf8";
+
+    const motifs = Object.entries(sf.motifs).slice(0, 8);
+    const maxMotif = Math.max(...motifs.map((m) => m[1]), 1);
+
+    const lossTotal = Math.max(f.losses, 1);
+    const winTotal = Math.max(f.wins, 1);
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">${icon} ${label} Deep-Dive Analysis</h1>
+          <p class="page-subtitle">
+            All <strong>${f.games.toLocaleString()}</strong> ${label} games (2020–2026) + Stockfish 19 audit of your ${sf.games_analyzed} most recent ${label} games.
+          </p>
+        </div>
+        <button class="btn primary" id="btn-fmt-puzzles">Practice ${label} Mistakes (${stockfish.puzzles.filter(p => p.tc === fmt).length}) →</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Current Rating</div>
+          <div class="kpi-value" style="color:${chartColor}">${f.current_rating}</div>
+          <div class="kpi-sub">Peak: <strong>${f.peak_rating}</strong> • Started: ${f.first_rating}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Overall Record</div>
+          <div class="kpi-value">${f.score_rate}%</div>
+          <div class="kpi-sub">${f.wins.toLocaleString()}W – ${f.draws}D – ${f.losses.toLocaleString()}L</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Recent 100 Games</div>
+          <div class="kpi-value">${f.recent_100.win_rate}%</div>
+          <div class="kpi-sub">${f.recent_100.wins}W – ${f.recent_100.draws}D – ${f.recent_100.losses}L</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Stockfish 19 ACPL</div>
+          <div class="kpi-value">${sf.acpl}</div>
+          <div class="kpi-sub">${sf.blunders_per_game} blunders • ${sf.mistakes_per_game} mistakes / game</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Chess.com Accuracy</div>
+          <div class="kpi-value">${f.accuracy.avg ?? "—"}%</div>
+          <div class="kpi-sub">Wins: ${f.accuracy.avg_win ?? "—"}% • Losses: ${f.accuracy.avg_loss ?? "—"}%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Timeout Losses</div>
+          <div class="kpi-value" style="color:${f.time_trouble.timeout_loss_pct > 12 ? "var(--rose)" : "var(--text)"}">${f.time_trouble.timeout_loss_pct}%</div>
+          <div class="kpi-sub">Wins on time: ${f.time_trouble.timeout_win_pct}% • Avg ${f.avg_moves.all} moves</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Rating Progression (${label})</h2>
+          <span class="card-note">Hover points for monthly details • Gold dot = peak month</span>
+        </div>
+        <div id="rating-chart-box"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Phase Accuracy (Stockfish 19)</h2>
+            <span class="card-note">Lower ACPL = cleaner play</span>
+          </div>
+          <div class="bar-list">
+            ${["opening", "middlegame", "endgame"].map((ph) => {
+              const acpl = sf.phase_acpl[ph] || 0;
+              const blr = sf.phase_blunder_rate[ph] || 0;
+              const col = acpl <= 45 ? "" : acpl <= 80 ? "amber" : "rose";
+              return `
+                <div class="bar-row">
+                  <div class="bar-top">
+                    <span class="bar-label" style="text-transform:capitalize">${ph}</span>
+                    <span class="bar-val"><strong>${acpl} ACPL</strong> (${blr}% blunder rate)</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill ${col}" style="width:${Math.min(100, acpl / 1.2).toFixed(1)}%"></div>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+
+          <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
+            <div class="card-title" style="font-size:14px;margin-bottom:10px">Move Quality Distribution (${sf.moves_analyzed.toLocaleString()} moves)</div>
+            <div class="wdl-bar" style="height:16px;margin-bottom:8px">
+              <div style="width:${sf.move_quality.best.pct}%;background:#10b981" title="Best"></div>
+              <div style="width:${sf.move_quality.good.pct}%;background:#38bdf8" title="Good"></div>
+              <div style="width:${sf.move_quality.inaccuracy.pct}%;background:#f59e0b" title="Inaccuracy"></div>
+              <div style="width:${sf.move_quality.mistake.pct}%;background:#fb923c" title="Mistake"></div>
+              <div style="width:${sf.move_quality.blunder.pct}%;background:#f43f5e" title="Blunder"></div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--text-muted)">
+              <span>🟢 Best ${sf.move_quality.best.pct}%</span>
+              <span>🔵 Good ${sf.move_quality.good.pct}%</span>
+              <span>🟡 Inacc ${sf.move_quality.inaccuracy.pct}%</span>
+              <span>🟠 Mistake ${sf.move_quality.mistake.pct}%</span>
+              <span>🔴 Blunder ${sf.move_quality.blunder.pct}%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Top Mistake Motifs in ${label}</h2>
+            <span class="card-note">Stockfish 19 detected</span>
+          </div>
+          <div class="bar-list">
+            ${motifs.map(([name, cnt], idx) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label">${esc(name)}</span>
+                  <span class="bar-val">${cnt}</span>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill ${idx === 0 ? "rose" : idx < 3 ? "amber" : "sky"}" style="width:${(100 * cnt / maxMotif).toFixed(1)}%"></div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">White vs. Black &amp; How Games End</h2>
+          </div>
+          <div class="bar-list" style="margin-bottom:18px">
+            ${["white", "black"].map((c) => {
+              const cs = f.color_stats[c];
+              return `
+                <div class="bar-row">
+                  <div class="bar-top">
+                    <span class="bar-label">${c === "white" ? "⬜ Playing White" : "⬛ Playing Black"} (${cs.games.toLocaleString()} games)</span>
+                    <span class="bar-val"><strong>${cs.score_rate}% score</strong> (${cs.win_rate}% wins)</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill ${barColor(cs.score_rate)}" style="width:${cs.score_rate}%"></div>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+          <div class="grid-2" style="gap:12px;margin-bottom:0">
+            <div>
+              <div style="font-size:12px;color:var(--emerald);font-weight:700;margin-bottom:8px;text-transform:uppercase">How You Win</div>
+              ${Object.entries(f.win_reasons).slice(0, 4).map(([k, v]) => `
+                <div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid rgba(148,163,184,0.08)">
+                  <span style="text-transform:capitalize">${esc(k)}</span>
+                  <span class="mono">${(100 * v / winTotal).toFixed(1)}%</span>
+                </div>
+              `).join("")}
+            </div>
+            <div>
+              <div style="font-size:12px;color:var(--rose);font-weight:700;margin-bottom:8px;text-transform:uppercase">How You Lose</div>
+              ${Object.entries(f.loss_reasons).slice(0, 4).map(([k, v]) => `
+                <div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px solid rgba(148,163,184,0.08)">
+                  <span style="text-transform:capitalize">${esc(k)}</span>
+                  <span class="mono">${(100 * v / lossTotal).toFixed(1)}%</span>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Castling &amp; Game Length Impact</h2>
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);font-weight:600;margin-bottom:8px;text-transform:uppercase">Castling Habits</div>
+          <div class="bar-list" style="margin-bottom:16px">
+            ${[
+              ["Kingside (O-O)", f.castling.kingside],
+              ["Queenside (O-O-O)", f.castling.queenside],
+              ["Never Castled", f.castling.none],
+            ].map(([lbl, d]) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label">${lbl} <span style="color:var(--text-dim)">(${d.pct}% of games)</span></span>
+                  <span class="bar-val"><strong>${d.score_rate}%</strong> score</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill ${barColor(d.score_rate)}" style="width:${d.score_rate}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);font-weight:600;margin-bottom:8px;text-transform:uppercase">By Game Length</div>
+          <div class="bar-list">
+            ${Object.entries(f.length_buckets).map(([lbl, d]) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label">${lbl} <span style="color:var(--text-dim)">(${d.pct}%)</span></span>
+                  <span class="bar-val"><strong>${d.score_rate}%</strong> score</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill ${barColor(d.score_rate)}" style="width:${d.score_rate}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Tilt &amp; Streak Curve (${label})</h2>
+            <span class="card-note">Consecutive games within 30 min</span>
+          </div>
+          <div class="bar-list">
+            ${f.tilt.map((t) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label">${esc(t.state)} <span style="color:var(--text-dim)">(${t.games})</span></span>
+                  <span class="bar-val"><strong>${t.score_rate}%</strong> score</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill ${barColor(t.score_rate)}" style="width:${t.score_rate}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Performance by Time of Day &amp; Opponent Strength</h2>
+          </div>
+          <div class="bar-list" style="margin-bottom:16px">
+            ${f.time_of_day.map((t) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label">${esc(t.window)} <span style="color:var(--text-dim)">(${t.games})</span></span>
+                  <span class="bar-val"><strong>${t.score_rate}%</strong></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill ${barColor(t.score_rate)}" style="width:${t.score_rate}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);font-weight:600;margin-bottom:8px;text-transform:uppercase">Vs Opponent Rating</div>
+          <div class="bar-list">
+            ${f.opponent_diff.map((o) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label">${esc(o.bucket)} <span style="color:var(--text-dim)">(${o.games})</span></span>
+                  <span class="bar-val"><strong>${o.score_rate}%</strong></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill sky" style="width:${o.score_rate}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Best &amp; Worst Openings as White (${label})</h2>
+          </div>
+          ${renderMiniOpeningTable("🏆 Top Scoring White", f.openings.white.best.slice(0, 5))}
+          <div style="height:14px"></div>
+          ${renderMiniOpeningTable("⚠️ Biggest White Leaks", f.openings.white.worst.slice(0, 5))}
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Best &amp; Worst Openings as Black (${label})</h2>
+          </div>
+          ${renderMiniOpeningTable("🏆 Top Scoring Black", f.openings.black.best.slice(0, 5))}
+          <div style="height:14px"></div>
+          ${renderMiniOpeningTable("⚠️ Biggest Black Leaks", f.openings.black.worst.slice(0, 5))}
+        </div>
+      </div>
+    `;
+
+    ChessUI.renderRatingChart(document.getElementById("rating-chart-box"), f.rating_history, chartColor);
+    document.getElementById("btn-fmt-puzzles").addEventListener("click", () => {
+      trainerState.fmt = fmt;
+      trainerState.motif = "all";
+      trainerState.phase = "all";
+      trainerState.currentIdx = 0;
+      resetPuzzleInteraction();
+      navigate("trainer");
+    });
+  }
+
+  function renderMiniOpeningTable(title, rows) {
+    return `
+      <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:6px">${title}</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Opening</th><th>Games</th><th>Score</th></tr></thead>
+          <tbody>
+            ${rows.map((r) => `
+              <tr>
+                <td>${esc(r.name)}</td>
+                <td>${r.games}</td>
+                <td><span class="tag ${scoreClass(r.score_rate)}">${r.score_rate}%</span></td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  /* ==================== 3. OPENINGS & USUAL MOVES PAGE ==================== */
+  function renderOpeningsPage() {
+    const f = full.formats[openingsState.fmt];
+    const um = f.usual_moves;
+    const opsRaw = f.openings[openingsState.color][openingsState.mode] || [];
+    const ops = openingsState.search
+      ? opsRaw.filter((o) => o.name.toLowerCase().includes(openingsState.search.toLowerCase()))
+      : opsRaw;
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">📖 Openings &amp; Usual Moves Explorer</h1>
+          <p class="page-subtitle">Your exact move habits, most frequent opening sequences, highest-scoring weapons, and repertoire leaks.</p>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="seg-group" id="op-fmt-seg">
+          ${["overall", "rapid", "blitz", "bullet"].map((k) => `
+            <button class="seg-btn ${openingsState.fmt === k ? "active" : ""}" data-fmt="${k}">
+              ${k === "overall" ? "All Formats" : k[0].toUpperCase() + k.slice(1)}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">⬜ Your Usual 1st Move (White)</h2></div>
+          <div class="bar-list">
+            ${um.white_first.slice(0, 6).map((m) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label mono">1. ${esc(m.move)}</span>
+                  <span class="bar-val">${m.games.toLocaleString()} games • <strong>${m.score_rate}%</strong></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill ${barColor(m.score_rate)}" style="width:${m.score_rate}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">⬛ Your Reply to 1. e4</h2></div>
+          <div class="bar-list">
+            ${um.black_vs_e4.slice(0, 6).map((m) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label mono">1... ${esc(m.move)}</span>
+                  <span class="bar-val">${m.games.toLocaleString()} games • <strong>${m.score_rate}%</strong></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill ${barColor(m.score_rate)}" style="width:${m.score_rate}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">⬛ Your Reply to 1. d4</h2></div>
+          <div class="bar-list">
+            ${um.black_vs_d4.slice(0, 6).map((m) => `
+              <div class="bar-row">
+                <div class="bar-top">
+                  <span class="bar-label mono">1... ${esc(m.move)}</span>
+                  <span class="bar-val">${m.games.toLocaleString()} games • <strong>${m.score_rate}%</strong></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill ${barColor(m.score_rate)}" style="width:${m.score_rate}%"></div></div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">Most Frequent 2-Move Sequences (White)</h2></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Sequence</th><th>Games</th><th>W / D / L</th><th>Score</th></tr></thead>
+              <tbody>
+                ${um.white_lines.slice(0, 8).map((l) => `
+                  <tr>
+                    <td class="mono">${esc(l.move)}</td>
+                    <td>${l.games}</td>
+                    <td>${l.wins} / ${l.draws} / ${l.losses}</td>
+                    <td><span class="tag ${scoreClass(l.score_rate)}">${l.score_rate}%</span></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">Most Frequent 2-Move Sequences (Black)</h2></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Sequence</th><th>Games</th><th>W / D / L</th><th>Score</th></tr></thead>
+              <tbody>
+                ${um.black_lines.slice(0, 8).map((l) => `
+                  <tr>
+                    <td class="mono">${esc(l.move)}</td>
+                    <td>${l.games}</td>
+                    <td>${l.wins} / ${l.draws} / ${l.losses}</td>
+                    <td><span class="tag ${scoreClass(l.score_rate)}">${l.score_rate}%</span></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Opening Repertoire Breakdown</h2>
+          <div class="controls-row" style="margin-bottom:0">
+            <div class="seg-group" id="op-color-seg">
+              <button class="seg-btn ${openingsState.color === "white" ? "active" : ""}" data-col="white">White</button>
+              <button class="seg-btn ${openingsState.color === "black" ? "active" : ""}" data-col="black">Black</button>
+            </div>
+            <div class="seg-group" id="op-mode-seg">
+              <button class="seg-btn ${openingsState.mode === "most_played" ? "active" : ""}" data-mode="most_played">Most Played</button>
+              <button class="seg-btn ${openingsState.mode === "best" ? "active" : ""}" data-mode="best">Best Scoring</button>
+              <button class="seg-btn ${openingsState.mode === "worst" ? "active" : ""}" data-mode="worst">Biggest Leaks</button>
+            </div>
+            <input class="input-search" id="op-search" placeholder="Filter opening..." value="${esc(openingsState.search)}" />
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ECO</th>
+                <th>Opening Name</th>
+                <th>Games</th>
+                <th>W / D / L</th>
+                <th>Score Rate</th>
+                <th>Avg Moves</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ops.map((o) => `
+                <tr>
+                  <td class="mono" style="color:var(--text-dim)">${esc(o.eco)}</td>
+                  <td style="font-weight:600">${esc(o.name)}</td>
+                  <td>${o.games}</td>
+                  <td>${o.wins} / ${o.draws} / ${o.losses}</td>
+                  <td><span class="tag ${scoreClass(o.score_rate)}">${o.score_rate}%</span></td>
+                  <td>${o.avg_moves}</td>
+                </tr>
+              `).join("") || `<tr><td colspan="6" style="color:var(--text-muted)">No matching openings.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    root.querySelectorAll("#op-fmt-seg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { openingsState.fmt = b.dataset.fmt; renderOpeningsPage(); });
+    });
+    root.querySelectorAll("#op-color-seg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { openingsState.color = b.dataset.col; renderOpeningsPage(); });
+    });
+    root.querySelectorAll("#op-mode-seg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { openingsState.mode = b.dataset.mode; renderOpeningsPage(); });
+    });
+    document.getElementById("op-search").addEventListener("input", (e) => {
+      openingsState.search = e.target.value;
+      renderOpeningsPage();
+    });
+  }
+
+  /* ==================== 4. INTERACTIVE TACTICS & BLUNDER LAB ==================== */
+  function getFilteredPuzzles() {
+    return stockfish.puzzles.filter((p) => {
+      if (trainerState.fmt !== "all" && p.tc !== trainerState.fmt) return false;
+      if (trainerState.motif !== "all" && p.motif !== trainerState.motif) return false;
+      if (trainerState.phase !== "all" && p.phase !== trainerState.phase) return false;
+      return true;
+    });
+  }
+
+  function resetPuzzleInteraction() {
+    trainerState.selectedSq = null;
+    trainerState.hintSq = null;
+    trainerState.revealed = false;
+    trainerState.feedback = null;
+  }
+
+  function renderTrainerPage() {
+    const allMotifs = [...new Set(stockfish.puzzles.map((p) => p.motif))].sort();
+    const list = getFilteredPuzzles();
+    if (trainerState.currentIdx >= list.length) trainerState.currentIdx = 0;
+    const pz = list[trainerState.currentIdx] || null;
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">🎯 Personalized Tactics &amp; Blunder Lab</h1>
+          <p class="page-subtitle">
+            Real positions from <strong>your own games</strong> where Stockfish 19 found a decisive move or caught a blunder. Click a piece, then click its destination square to solve.
+          </p>
+        </div>
+        <div class="tag good" style="font-size:14px;padding:7px 14px">
+          Solved: ${trainerState.solvedIds.size} / ${stockfish.puzzles.length}
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="seg-group" id="tr-fmt-seg">
+          ${["all", "rapid", "blitz", "bullet"].map((k) => `
+            <button class="seg-btn ${trainerState.fmt === k ? "active" : ""}" data-fmt="${k}">
+              ${k === "all" ? "All Formats" : k[0].toUpperCase() + k.slice(1)}
+            </button>
+          `).join("")}
+        </div>
+
+        <select class="select-box" id="tr-motif-sel">
+          <option value="all">All Motifs (${stockfish.puzzles.length})</option>
+          ${allMotifs.map((m) => `<option value="${esc(m)}" ${trainerState.motif === m ? "selected" : ""}>${esc(m)}</option>`).join("")}
+        </select>
+
+        <select class="select-box" id="tr-phase-sel">
+          <option value="all">All Phases</option>
+          ${["opening", "middlegame", "endgame"].map((ph) => `
+            <option value="${ph}" ${trainerState.phase === ph ? "selected" : ""}>${ph[0].toUpperCase() + ph.slice(1)}</option>
+          `).join("")}
+        </select>
+      </div>
+
+      ${!pz ? `<div class="card">No puzzles match this filter. Try selecting "All Motifs" or "All Phases".</div>` : `
+        <div class="trainer-grid">
+          <div class="board-shell">
+            <div class="board-top-bar">
+              <span><strong>${esc(pz.opponent)}</strong> (${pz.opp_rating})</span>
+              <span class="tag info" style="text-transform:uppercase">${esc(pz.tc)}</span>
+            </div>
+            <div id="trainer-board"></div>
+            <div class="board-bottom-bar">
+              <span><strong>saumitraphatak</strong> (${pz.my_rating}) • ${pz.color === "white" ? "White to move" : "Black to move"}</span>
+              <span>Move ${pz.move_number}</span>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:0">
+            <div class="card-header">
+              <div>
+                <span class="tag warn">${esc(pz.motif)}</span>
+                <span class="tag info" style="margin-left:6px;text-transform:capitalize">${esc(pz.phase)}</span>
+              </div>
+              <span class="card-note">Puzzle ${trainerState.currentIdx + 1} of ${list.length}</span>
+            </div>
+
+            <div style="font-size:14px;font-weight:600;margin-bottom:4px">${esc(pz.opening)}</div>
+            <div class="card-note" style="margin-bottom:14px">
+              Played on ${esc(pz.date)} • Game result: <strong style="text-transform:capitalize">${esc(pz.outcome)}</strong> • Eval before move: <strong class="mono">${fmtEval(pz.cp_before, pz.mate_before)}</strong>
+            </div>
+
+            ${trainerState.feedback ? `
+              <div class="feedback-box ${trainerState.feedback.type}">
+                ${trainerState.feedback.html}
+              </div>
+            ` : `
+              <div class="feedback-box">
+                Find the best move for <strong>${pz.color === "white" ? "White" : "Black"}</strong>! (In the game, you played a move that dropped <strong>${(pz.cp_loss / 100).toFixed(1)} pawns</strong>.)
+              </div>
+            `}
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+              <button class="btn amber" id="btn-hint">💡 Hint</button>
+              <button class="btn" id="btn-reveal">👁️ Show Solution</button>
+              <button class="btn primary" id="btn-next">Next Puzzle →</button>
+              <a class="pill-link" href="${esc(pz.url)}" target="_blank" rel="noopener">Open Game ↗</a>
+            </div>
+
+            <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em">
+              Queue (${list.length} puzzles)
+            </div>
+            <div class="puzzle-list-mini">
+              ${list.map((item, idx) => `
+                <button class="puzzle-row-btn ${idx === trainerState.currentIdx ? "active" : ""} ${trainerState.solvedIds.has(item.id) ? "solved" : ""}" data-pidx="${idx}">
+                  <span>
+                    ${trainerState.solvedIds.has(item.id) ? "✅ " : ""}
+                    <strong>#${item.id}</strong> ${esc(item.motif)}
+                  </span>
+                  <span style="color:var(--text-dim)">${item.tc.toUpperCase()} • -${(item.cp_loss / 100).toFixed(1)}</span>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+      `}
+    `;
+
+    // Wire filters
+    root.querySelectorAll("#tr-fmt-seg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        trainerState.fmt = b.dataset.fmt;
+        trainerState.currentIdx = 0;
+        resetPuzzleInteraction();
+        renderTrainerPage();
+      });
+    });
+    document.getElementById("tr-motif-sel").addEventListener("change", (e) => {
+      trainerState.motif = e.target.value;
+      trainerState.currentIdx = 0;
+      resetPuzzleInteraction();
+      renderTrainerPage();
+    });
+    document.getElementById("tr-phase-sel").addEventListener("change", (e) => {
+      trainerState.phase = e.target.value;
+      trainerState.currentIdx = 0;
+      resetPuzzleInteraction();
+      renderTrainerPage();
+    });
+
+    if (!pz) return;
+
+    const flipped = pz.color === "black";
+    const bestFrom = pz.best_uci.slice(0, 2);
+    const bestTo = pz.best_uci.slice(2, 4);
+    const playedFrom = pz.played_uci.slice(0, 2);
+    const playedTo = pz.played_uci.slice(2, 4);
+
+    const arrows = [];
+    const highlightGood = [];
+    const highlightBad = [];
+    if (trainerState.revealed) {
+      arrows.push({ from: bestFrom, to: bestTo, color: "#10b981" });
+      arrows.push({ from: playedFrom, to: playedTo, color: "#f43f5e" });
+      highlightGood.push(bestFrom, bestTo);
+      highlightBad.push(playedFrom, playedTo);
+    }
+
+    ChessUI.renderBoard(document.getElementById("trainer-board"), {
+      fen: pz.fen,
+      flipped,
+      selectedSq: trainerState.selectedSq,
+      hintSq: trainerState.hintSq,
+      highlightGood,
+      highlightBad,
+      arrows,
+      onSquareClick: (sq, piece) => {
+        if (trainerState.revealed) return;
+        const myPrefix = pz.color === "white" ? "w" : "b";
+
+        if (!trainerState.selectedSq) {
+          if (piece && piece.startsWith(myPrefix)) {
+            trainerState.selectedSq = sq;
+            renderTrainerPage();
+          }
+          return;
+        }
+
+        if (sq === trainerState.selectedSq) {
+          trainerState.selectedSq = null;
+          renderTrainerPage();
+          return;
+        }
+
+        // Clicking another of own pieces switches selection
+        if (piece && piece.startsWith(myPrefix)) {
+          trainerState.selectedSq = sq;
+          renderTrainerPage();
+          return;
+        }
+
+        const attempt = trainerState.selectedSq + sq;
+        trainerState.selectedSq = null;
+
+        if (attempt === pz.best_uci.slice(0, 4)) {
+          trainerState.solvedIds.add(pz.id);
+          saveSolved();
+          trainerState.revealed = true;
+          trainerState.feedback = {
+            type: "success",
+            html: `<strong>✅ Correct! ${esc(pz.best_san)}</strong> is Stockfish 19's top move!<br/>
+              <span style="opacity:0.9">Best line: <span class="mono">${esc(pz.pv_san.join(" "))}</span> • In the game you played <span class="mono">${esc(pz.played_san)}</span> (dropping ${(pz.cp_loss / 100).toFixed(1)} pawns).</span>`,
+          };
+        } else if (attempt === pz.played_uci.slice(0, 4)) {
+          trainerState.feedback = {
+            type: "error",
+            html: `<strong>⚠️ That's the exact move you played in the game (${esc(pz.played_san)})!</strong><br/>
+              It drops eval from <span class="mono">${fmtEval(pz.cp_before, pz.mate_before)}</span> to <span class="mono">${fmtEval(pz.cp_after, null)}</span>. Try a sharper move or click <strong>Hint</strong>.`,
+          };
+        } else {
+          trainerState.feedback = {
+            type: "error",
+            html: `<strong>Not quite (${attempt.slice(0,2)}→${attempt.slice(2,4)}).</strong> Look closer for the <em>${esc(pz.motif)}</em> motif, or click <strong>Hint</strong>.`,
+          };
+        }
+        renderTrainerPage();
+      },
+    });
+
+    document.getElementById("btn-hint").addEventListener("click", () => {
+      trainerState.hintSq = bestFrom;
+      trainerState.feedback = {
+        type: "info",
+        html: `<strong>💡 Hint:</strong> Look at moving the piece on <strong class="mono">${bestFrom}</strong>.`,
+      };
+      renderTrainerPage();
+    });
+
+    document.getElementById("btn-reveal").addEventListener("click", () => {
+      trainerState.revealed = true;
+      trainerState.feedback = {
+        type: "info",
+        html: `<strong>🟢 Best Move: <span class="mono">${esc(pz.best_san)}</span></strong> (green arrow) • <strong>🔴 You Played: <span class="mono">${esc(pz.played_san)}</span></strong> (red arrow)<br/>
+          Engine PV: <span class="mono">${esc(pz.pv_san.join(" "))}</span> • Eval swing: <span class="mono">${fmtEval(pz.cp_before, pz.mate_before)} → ${fmtEval(pz.cp_after, null)}</span>`,
+      };
+      renderTrainerPage();
+    });
+
+    document.getElementById("btn-next").addEventListener("click", () => {
+      trainerState.currentIdx = (trainerState.currentIdx + 1) % list.length;
+      resetPuzzleInteraction();
+      renderTrainerPage();
+    });
+
+    root.querySelectorAll(".puzzle-row-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        trainerState.currentIdx = parseInt(b.dataset.pidx, 10);
+        resetPuzzleInteraction();
+        renderTrainerPage();
+      });
+    });
+  }
+
+  // Initial render
+  render();
+})();

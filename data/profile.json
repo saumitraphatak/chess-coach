@@ -1,0 +1,17 @@
+{
+  "avatar": "https://images.chesscomfiles.com/uploads/v1/user/7970650.48e6ac5d.200x200o.e8e1cf032ee5.jpg",
+  "player_id": 7970650,
+  "@id": "https://api.chess.com/pub/player/saumitraphatak",
+  "url": "https://www.chess.com/member/saumitraphatak",
+  "name": "Sam",
+  "username": "saumitraphatak",
+  "followers": 63,
+  "country": "https://api.chess.com/pub/country/IN",
+  "last_online": 1797946493,
+  "joined": 1340346289,
+  "status": "basic",
+  "is_streamer": false,
+  "verified": false,
+  "league": "Legend",
+  "streaming_platforms": []
+}

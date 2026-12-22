@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Saumitra's Personal Chess Coach — 12,844 Games Analyzed</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">♞</div>
+        <div>
+          <div class="brand-title">Chess Coach</div>
+          <div class="brand-sub" id="sidebar-username">saumitraphatak</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="main-nav">
+        <button class="nav-item active" data-page="overview">
+          <span class="nav-ico">📊</span>
+          <span>Coach's Overview</span>
+        </button>
+
+        <div class="nav-section">Format Analysis</div>
+        <button class="nav-item" data-page="rapid">
+          <span class="nav-ico">⏱️</span>
+          <span>Rapid</span>
+          <span class="nav-badge" id="badge-rapid">—</span>
+        </button>
+        <button class="nav-item" data-page="blitz">
+          <span class="nav-ico">⚡</span>
+          <span>Blitz</span>
+          <span class="nav-badge" id="badge-blitz">—</span>
+        </button>
+        <button class="nav-item" data-page="bullet">
+          <span class="nav-ico">🚀</span>
+          <span>Bullet</span>
+          <span class="nav-badge" id="badge-bullet">—</span>
+        </button>
+
+        <div class="nav-section">Study &amp; Training</div>
+        <button class="nav-item" data-page="openings">
+          <span class="nav-ico">📖</span>
+          <span>Openings &amp; Moves</span>
+        </button>
+        <button class="nav-item" data-page="trainer">
+          <span class="nav-ico">🎯</span>
+          <span>Tactics &amp; Blunder Lab</span>
+          <span class="nav-badge accent" id="badge-puzzles">75</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="engine-pill">
+          <span class="dot"></span>
+          <span>Stockfish 19 + Full Archive</span>
+        </div>
+        <div class="meta-small" id="sidebar-meta">12,844 standard games</div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <div id="page-root"></div>
+    </main>
+  </div>
+
+  <div id="chart-tooltip" class="chart-tooltip hidden"></div>
+
+  <script src="data.js"></script>
+  <script src="chess-ui.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
