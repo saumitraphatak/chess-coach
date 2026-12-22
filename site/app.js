@@ -116,8 +116,26 @@
   document.querySelectorAll("#main-nav .nav-item").forEach((btn) => {
     btn.addEventListener("click", () => {
       navigate(btn.dataset.page);
+      closeNav();
     });
   });
+
+  // Mobile nav drawer
+  const appShell = document.querySelector(".app-shell");
+  const navScrim = document.getElementById("nav-scrim");
+  const navToggle = document.getElementById("nav-toggle");
+  function openNav() { if (appShell) appShell.classList.add("nav-open"); if (navScrim) navScrim.classList.add("show"); if (navToggle) navToggle.setAttribute("aria-expanded", "true"); }
+  function closeNav() { if (appShell) appShell.classList.remove("nav-open"); if (navScrim) navScrim.classList.remove("show"); if (navToggle) navToggle.setAttribute("aria-expanded", "false"); }
+  if (navToggle) navToggle.addEventListener("click", () => {
+    (appShell && appShell.classList.contains("nav-open")) ? closeNav() : openNav();
+  });
+  if (navScrim) navScrim.addEventListener("click", closeNav);
+
+  // Re-render on connectivity change so external links reflect online/offline state
+  if (window.addEventListener) {
+    window.addEventListener("online", render);
+    window.addEventListener("offline", render);
+  }
 
   function navigate(page) {
     currentPage = page;
@@ -183,9 +201,13 @@
             Full analysis of <strong>${ov.games.toLocaleString()}</strong> standard Chess.com games across Rapid, Blitz &amp; Bullet + Stockfish 19 deep tactical audit on ${stockfish.total_games_analyzed} recent games.
           </p>
         </div>
-        <a class="pill-link" href="${esc(full.profile.url)}" target="_blank" rel="noopener">
-          View @${esc(full.profile.username)} on Chess.com ↗
-        </a>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="btn-print">🖨️ Print / Save as PDF</button>
+          <a class="pill-link ${navigator.onLine ? "" : "disabled"}" href="${esc(full.profile.url)}" target="_blank" rel="noopener"
+             title="${navigator.onLine ? "Open your Chess.com profile" : "You're offline — reconnect to open Chess.com"}">
+            View @${esc(full.profile.username)} on Chess.com ↗
+          </a>
+        </div>
       </div>
 
       <div class="grid-3">
@@ -394,6 +416,10 @@
       el.addEventListener("click", () => navigate(el.dataset.jump));
     });
     document.getElementById("btn-go-trainer").addEventListener("click", () => navigate("trainer"));
+    const printBtn = document.getElementById("btn-print");
+    if (printBtn) printBtn.addEventListener("click", () => window.print());
+    const chesscomLink = document.getElementById("page-root").querySelector(".pill-link");
+    if (chesscomLink && !navigator.onLine) chesscomLink.addEventListener("click", (e) => e.preventDefault());
   }
 
   /* ==================== 2. FORMAT ANALYSIS PAGES (RAPID / BLITZ / BULLET) ==================== */

@@ -684,9 +684,72 @@ th.th-sort.active { color: var(--sky); }
 }
 .hidden { display: none !important; }
 
+/* Mobile top bar + nav drawer (hidden on desktop) */
+.mobile-topbar { display: none; }
+.nav-scrim { display: none; }
+.hamburger {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 18px;
+  border-radius: 9px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.mobile-title { font-weight: 700; letter-spacing: -0.01em; }
+
 @media (max-width: 980px) {
   .app-shell { grid-template-columns: 1fr; }
-  .sidebar { position: relative; height: auto; }
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    padding: 10px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 262px;
+    height: 100vh;
+    z-index: 60;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    overflow-y: auto;
+  }
+  .app-shell.nav-open .sidebar { transform: translateX(0); box-shadow: 0 0 40px rgba(0,0,0,0.5); }
+  .app-shell.nav-open ~ .nav-scrim,
+  .nav-scrim.show {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(2, 6, 23, 0.6);
+  }
   .grid-2, .grid-3, .trainer-grid { grid-template-columns: 1fr; }
   .main-content { padding: 20px 16px; }
+  .trainer-grid .board-shell { max-width: 520px; }
+}
+
+/* Print / export: clean report, no chrome */
+@media print {
+  .sidebar, .mobile-topbar, .nav-scrim, #chart-tooltip,
+  .btn, .pill-link, .controls-row, .seg-group, .stat-strip { display: none !important; }
+  .app-shell { display: block; }
+  .main-content { padding: 0; max-width: none; }
+  body { background: #fff; color: #000; }
+  .card, .kpi-card, .fmt-card, .insight-item {
+    border-color: #ccc !important;
+    background: #fff !important;
+    break-inside: avoid;
+  }
+  .card-title, .page-title, .kpi-value, .insight-title, .bar-label { color: #000 !important; }
+  .page-subtitle, .card-note, .insight-body, .bar-val, .kpi-sub, .kpi-label { color: #333 !important; }
+  .tag { border: 1px solid #999; }
 }
