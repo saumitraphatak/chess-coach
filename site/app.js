@@ -233,6 +233,7 @@
     else if (currentPage === "trainer") renderTrainerPage();
     else if (currentPage === "theater") renderTheaterPage();
     else if (currentPage === "arena" && window.ChessArena) window.ChessArena.render(root);
+    else if (currentPage === "play" && window.ChessArena) window.ChessArena.renderPlay(root);
   }
 
   /* ---- Activity heatmap (day x hour) ---- */

@@ -724,6 +724,8 @@ th.th-sort.active { color: var(--sky); }
   border-radius: 999px; padding: 5px 10px; font-size: 13px;
 }
 .arena-chip.err { border-color: var(--rose); }
+button.arena-chip { cursor: pointer; color: var(--text); }
+button.arena-chip.sel { border-color: var(--sky); background: rgba(56,189,248,0.12); }
 .chip-x { background: none; border: 0; color: var(--text-dim); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
 .chip-x:hover { color: var(--rose); }
 .arena-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

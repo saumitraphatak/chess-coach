@@ -184,7 +184,7 @@
   }
 
   window.ChessArena = {
-    render, buildBook, scheduleRR, simulate, parsePgnMoves,
+    render, renderPlay, buildBook, scheduleRR, simulate, parsePgnMoves,
     _state: S,
   };
 
@@ -437,4 +437,155 @@
   }
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+  /* ======================= PLAY A FRIEND'S BOT ======================= */
+  const P = { user: "", myColor: "w", profile: null, bot: null, game: null, sel: null, dests: [], moves: [], lastMove: null, over: false, result: null, reason: null, pendingPromo: null, thinking: false, status: "", error: "" };
+  let PROOT = null;
+
+  function renderPlay(root) {
+    PROOT = root;
+    const built = Object.keys(S.profiles);
+    const active = !!P.game;
+    const isHumanTurn = active && !P.over && !P.thinking && P.game.turn() === P.myColor;
+    const botName = P.profile ? (P.profile.display || P.profile.username) : "bot";
+
+    let statusHtml = "";
+    if (active) {
+      if (P.over) {
+        const msg = P.result === "win" ? `🎉 You beat <strong>${esc(botName)}</strong>'s bot!`
+          : P.result === "loss" ? `😤 <strong>${esc(botName)}</strong>'s bot won (${esc(P.reason)}).`
+          : `🤝 Draw against <strong>${esc(botName)}</strong>'s bot (${esc(P.reason)}).`;
+        statusHtml = `<div class="feedback-box ${P.result === "win" ? "success" : P.result === "loss" ? "error" : "info"}">${msg}</div>`;
+      } else if (P.thinking) statusHtml = `<div class="feedback-box info"><strong>${esc(botName)}</strong>'s bot is thinking…</div>`;
+      else statusHtml = `<div class="feedback-box">Your move (${P.myColor === "w" ? "White" : "Black"}).</div>`;
+    }
+
+    root.innerHTML = `
+      <div class="page-header"><div>
+        <h1 class="page-title">♟️ Play a Friend's Bot</h1>
+        <p class="page-subtitle">Face a bot modelled on a friend's real Chess.com games — their openings, roughly their strength. The game they never agreed to play. 😄</p>
+      </div></div>
+
+      <div class="card">
+        <div class="card-header"><h2 class="card-title">Choose your opponent</h2></div>
+        ${built.length ? `<div class="arena-chips">${built.map((u) => `<button class="arena-chip ${P.user === u ? "sel" : ""}" data-opp="${esc(u)}">${esc((S.profiles[u].display) || u)} <span style="color:var(--text-dim)">${S.profiles[u].rating}</span></button>`).join("")}</div>` : `<p class="card-note">Tip: build bots in the <strong>Bot Arena</strong> tab first, or type a username below.</p>`}
+        <div class="arena-add">
+          <input class="input-search" id="play-input" placeholder="…or a chess.com username" value="${esc(P.user)}" />
+          <div class="seg-group" id="play-color">
+            <button class="seg-btn ${P.myColor === "w" ? "active" : ""}" data-col="w">I play White</button>
+            <button class="seg-btn ${P.myColor === "b" ? "active" : ""}" data-col="b">I play Black</button>
+          </div>
+          <button class="btn primary" id="play-start" ${P.thinking ? "disabled" : ""}>${P.status === "loading" ? "Loading…" : "Play"}</button>
+        </div>
+        ${P.error ? `<p class="card-note" style="color:var(--rose)">${esc(P.error)}</p>` : ""}
+      </div>
+
+      ${active ? `
+        <div class="grid-2" style="align-items:start">
+          <div class="card board-shell">
+            <div class="board-top-bar"><span><strong>${esc(botName)}</strong>'s bot ${P.profile ? "(" + P.profile.rating + ")" : ""}</span><span class="tag info">${P.myColor === "w" ? "You: White" : "You: Black"}</span></div>
+            <div id="play-board"></div>
+            <div class="arena-controls">
+              <button class="btn" id="play-new">New game</button>
+              <button class="btn tiny" id="play-flip">⇅ Flip</button>
+              ${!P.over ? `<button class="btn tiny" id="play-resign">Resign</button>` : ""}
+            </div>
+          </div>
+          <div class="card">
+            ${statusHtml}
+            ${P.pendingPromo ? `<div class="feedback-box info"><strong>Promote to:</strong><div class="promo-row">${["q", "r", "b", "n"].map((pp) => `<button class="btn promo-btn" data-promo="${pp}">${({ q: "♛ Queen", r: "♜ Rook", b: "♝ Bishop", n: "♞ Knight" }[pp])}</button>`).join("")}</div></div>` : ""}
+            <div style="margin-top:10px;font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em">Moves</div>
+            <div class="arena-movelist mono" id="play-moves"></div>
+          </div>
+        </div>` : ""}
+    `;
+    wirePlay(isHumanTurn);
+  }
+
+  function startPlay() {
+    const name = (document.getElementById("play-input").value || P.user || "").trim();
+    if (!name) { P.error = "Enter or pick a username."; return renderPlay(PROOT); }
+    P.error = ""; P.status = "loading"; renderPlay(PROOT);
+    const go = (profile) => {
+      P.profile = profile; P.bot = botFor(profile); P.user = profile.username;
+      P.game = new MiniChess(); P.moves = []; P.sel = null; P.dests = []; P.lastMove = null;
+      P.over = false; P.result = null; P.reason = null; P.pendingPromo = null; P.thinking = false; P.status = "";
+      renderPlay(PROOT);
+      if (P.game.turn() !== P.myColor) { P.thinking = true; renderPlay(PROOT); setTimeout(botReply, 450); }
+    };
+    if (S.profiles[lc(name)]) return go(S.profiles[lc(name)]);
+    fetchProfile(name).then(go).catch((e) => { P.status = ""; P.error = "Couldn't load '" + name + "' (" + (e.message || "failed") + "). Check spelling / public profile."; renderPlay(PROOT); });
+  }
+
+  function playHumanMove(from, to) {
+    const g = P.game;
+    if (!g.isLegal(from, to)) { P.sel = null; P.dests = []; return renderPlay(PROOT); }
+    const piece = g.get(from);
+    if (piece && piece.toUpperCase() === "P" && (to[1] === "8" || to[1] === "1")) { P.pendingPromo = { from, to }; return renderPlay(PROOT); }
+    applyHuman(from, to, null);
+  }
+
+  function applyHuman(from, to, promo) {
+    const applied = P.game.move(from + to + (promo || ""));
+    P.moves.push({ san: applied ? applied.san : from + to, uci: from + to + (promo || "") });
+    P.lastMove = { from, to }; P.sel = null; P.dests = []; P.pendingPromo = null;
+    if (checkOver()) return renderPlay(PROOT);
+    P.thinking = true; renderPlay(PROOT);
+    setTimeout(botReply, 450);
+  }
+
+  function botReply() {
+    if (P.over || !P.game) return;
+    const mv = window.ChessBots.chooseMove(P.game, P.bot);
+    if (!mv) { checkOver(); P.thinking = false; return renderPlay(PROOT); }
+    const applied = P.game.move(mv);
+    P.moves.push({ san: applied ? applied.san : "", uci: mv.from + mv.to + (mv.promotion || "") });
+    P.lastMove = { from: mv.from, to: mv.to }; P.thinking = false;
+    checkOver(); renderPlay(PROOT);
+  }
+
+  function checkOver() {
+    const g = P.game;
+    if (g.isCheckmate()) { P.over = true; P.reason = "checkmate"; P.result = g.turn() === P.myColor ? "loss" : "win"; return true; }
+    if (g.isStalemate()) { P.over = true; P.reason = "stalemate"; P.result = "draw"; return true; }
+    if (g.halfmove >= 100) { P.over = true; P.reason = "50-move rule"; P.result = "draw"; return true; }
+    return false;
+  }
+
+  function wirePlay(isHumanTurn) {
+    const el = (id) => document.getElementById(id);
+    PROOT.querySelectorAll("[data-opp]").forEach((b) => b.addEventListener("click", () => { P.user = b.dataset.opp; renderPlay(PROOT); }));
+    PROOT.querySelectorAll("#play-color .seg-btn").forEach((b) => b.addEventListener("click", () => { P.myColor = b.dataset.col; renderPlay(PROOT); }));
+    const inp = el("play-input"); if (inp) inp.addEventListener("keydown", (e) => { if (e.key === "Enter") startPlay(); });
+    const start = el("play-start"); if (start) start.addEventListener("click", startPlay);
+    const ng = el("play-new"); if (ng) ng.addEventListener("click", startPlay);
+    const flip = el("play-flip"); if (flip) flip.addEventListener("click", () => { P.myColor = P.myColor === "w" ? "b" : "w"; renderPlay(PROOT); });
+    const resign = el("play-resign"); if (resign) resign.addEventListener("click", () => { P.over = true; P.result = "loss"; P.reason = "you resigned"; renderPlay(PROOT); });
+    PROOT.querySelectorAll(".promo-btn").forEach((b) => b.addEventListener("click", () => { const pend = P.pendingPromo; if (pend) applyHuman(pend.from, pend.to, b.dataset.promo); }));
+
+    if (!P.game) return;
+    renderPlayMoves();
+    const boardEl = el("play-board");
+    if (boardEl) ChessUI.renderBoard(boardEl, {
+      fen: P.game.fen(), flipped: P.myColor === "b",
+      selectedSq: P.sel, legalDests: P.dests, lastMove: P.lastMove,
+      interactive: true,
+      onSquareClick: (sq, piece) => {
+        if (!isHumanTurn || P.pendingPromo) return;
+        const mine = piece && piece.startsWith(P.myColor);
+        if (!P.sel) { if (mine) { P.sel = sq; P.dests = P.game.legalDestinations(sq).map((d) => d.to); renderPlay(PROOT); } return; }
+        if (sq === P.sel) { P.sel = null; P.dests = []; return renderPlay(PROOT); }
+        if (mine) { P.sel = sq; P.dests = P.game.legalDestinations(sq).map((d) => d.to); return renderPlay(PROOT); }
+        playHumanMove(P.sel, sq);
+      },
+      onMove: (from, to) => { if (!isHumanTurn || P.pendingPromo) return; const pc = P.game.get(from); if (pc && pc.startsWith(P.myColor)) playHumanMove(from, to); },
+    });
+  }
+
+  function renderPlayMoves() {
+    const el = document.getElementById("play-moves"); if (!el) return;
+    let html = "";
+    for (let i = 0; i < P.moves.length; i += 2) html += `<span class="mv">${Math.floor(i / 2) + 1}.</span> ${esc(P.moves[i].san)} ${P.moves[i + 1] ? esc(P.moves[i + 1].san) : ""} `;
+    el.innerHTML = html; el.scrollTop = el.scrollHeight;
+  }
 })();
