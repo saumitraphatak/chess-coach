@@ -14,21 +14,75 @@
   // State
   let currentPage = "overview";
   const openingsState = { fmt: "overall", color: "white", mode: "most_played", search: "" };
+  // ---- Puzzle progress (persistent) + spaced repetition (Leitner) ----
+  // progress[id] = { solved, attempts, wrong, firstTry, box, lastSeen, due }
+  const SRS_INTERVALS = [0, 1, 3, 7, 21]; // days per Leitner box (box 1..5 -> index 0..4)
+  const DAY = 86400000;
+
+  function loadProgress() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("cc_puzzle_progress") || "null");
+      if (raw && typeof raw === "object") return raw;
+    } catch (e) { /* ignore */ }
+    // migrate old solved-only list if present
+    const map = {};
+    try {
+      const old = JSON.parse(localStorage.getItem("cc_solved_puzzles") || "[]");
+      old.forEach((id) => { map[id] = { solved: true, attempts: 1, wrong: 0, firstTry: true, box: 2, lastSeen: Date.now(), due: Date.now() + SRS_INTERVALS[1] * DAY }; });
+    } catch (e) { /* ignore */ }
+    return map;
+  }
+
   const trainerState = {
     fmt: "all",
     motif: "all",
     phase: "all",
+    status: "all",        // all | unsolved | failed | due
     currentIdx: 0,
     selectedSq: null,
     hintSq: null,
-    revealed: false,
+    revealed: false,       // in review mode (solution shown)
     feedback: null,
-    solvedIds: new Set(JSON.parse(localStorage.getItem("cc_solved_puzzles") || "[]")),
+    pvIndex: 0,            // position in the PV line during review
+    pendingPromo: null,    // {from, to} awaiting promotion choice
+    progress: loadProgress(),
   };
 
-  function saveSolved() {
-    localStorage.setItem("cc_solved_puzzles", JSON.stringify([...trainerState.solvedIds]));
+  // Per-session stats (reset on reload)
+  const session = { attempts: 0, solved: 0, firstTry: 0, streak: 0, bestStreak: 0 };
+
+  function saveProgress() {
+    localStorage.setItem("cc_puzzle_progress", JSON.stringify(trainerState.progress));
   }
+
+  function progFor(id) {
+    return trainerState.progress[id] || { solved: false, attempts: 0, wrong: 0, firstTry: false, box: 1, lastSeen: 0, due: 0 };
+  }
+
+  function recordAttempt(pz, correct) {
+    const p = progFor(pz.id);
+    const firstAttempt = p.attempts === 0;
+    p.attempts += 1;
+    session.attempts += 1;
+    if (correct) {
+      if (!p.solved && firstAttempt) { p.firstTry = true; session.firstTry += 1; }
+      p.solved = true;
+      p.box = Math.min((p.box || 1) + 1, 5);
+      session.solved += 1;
+      session.streak += 1;
+      session.bestStreak = Math.max(session.bestStreak, session.streak);
+    } else {
+      p.wrong += 1;
+      p.box = 1;
+      session.streak = 0;
+    }
+    p.lastSeen = Date.now();
+    p.due = Date.now() + SRS_INTERVALS[(p.box || 1) - 1] * DAY;
+    trainerState.progress[pz.id] = p;
+    saveProgress();
+  }
+
+  const solvedCount = () => Object.values(trainerState.progress).filter((p) => p.solved).length;
 
   function scoreClass(rate) {
     if (rate >= 55) return "good";
@@ -88,9 +142,38 @@
     const bl = full.formats.blitz;
     const bu = full.formats.bullet;
     const sfOv = stockfish.formats.overall;
+    const sfR = stockfish.formats.rapid;
+    const sfB = stockfish.formats.blitz;
 
     const topMotifs = Object.entries(sfOv.motifs).slice(0, 6);
     const maxMotif = Math.max(...topMotifs.map((m) => m[1]), 1);
+
+    // --- live data helpers (keep prose in sync with data.js on every refresh) ---
+    const LONG = "Long / Endgame (36+ moves)";
+    const opFind = (fmt, color, sub) => {
+      const o = full.formats[fmt].openings[color];
+      const all = [...(o.best || []), ...(o.worst || []), ...(o.most_played || [])];
+      return all.find((x) => x.name.toLowerCase().includes(sub.toLowerCase())) || null;
+    };
+    const umFind = (fmt, key, move) => (full.formats[fmt].usual_moves[key] || []).find((m) => m.move === move) || null;
+    const tilt = (fmt, sub) => { const t = full.formats[fmt].tilt.find((x) => x.state.toLowerCase().includes(sub.toLowerCase())); return t ? t.score_rate : null; };
+    const leak = (label, obj) => obj ? `<strong>${label}</strong> (${obj.score_rate}% in ${obj.games} games)` : `<strong>${label}</strong>`;
+
+    const c4ov = umFind("overall", "white_first", "c4");
+    const c4rp = umFind("rapid", "white_first", "c4");
+    const d4ov = umFind("overall", "white_first", "d4");
+    const benoniRp = umFind("rapid", "black_vs_d4", "c5");
+    const benoniOv = umFind("overall", "black_vs_d4", "c5");
+    const kingsEnglish = opFind("rapid", "white", "kings english");
+    const fourKnights = opFind("rapid", "white", "four knights quiet");
+    const longRp = rp.length_buckets[LONG], longBl = bl.length_buckets[LONG], longOv = ov.length_buckets[LONG];
+    const tiltFresh = tilt("rapid", "fresh"), tilt2w = tilt("rapid", "2+ wins"), tilt2l = tilt("rapid", "after 2 losses"), tilt3l = tilt("rapid", "3+ losses");
+    const tiltDrop = (tiltFresh != null && tilt3l != null) ? (tiltFresh - tilt3l).toFixed(1) : "—";
+
+    // weakness #4 live leaks
+    const agincourt = opFind("overall", "white", "agincourt");
+    const d4d5rp = umFind("rapid", "black_vs_d4", "d5");
+    const smithMorra = opFind("blitz", "black", "smith morra gambit accepted");
 
     root.innerHTML = `
       <div class="page-header">
@@ -148,34 +231,34 @@
                 <span class="tag good">ACPL ${sfOv.phase_acpl.opening}</span>
               </div>
               <div class="insight-body">
-                Stockfish 19 measures only <strong>${sfOv.phase_acpl.opening} ACPL</strong> and a <strong>${sfOv.phase_blunder_rate.opening}%</strong> blunder rate in your first 10 moves (33.1 in Rapid, 33.9 in Blitz). You consistently exit the opening with playable or better positions.
+                Stockfish 19 measures only <strong>${sfOv.phase_acpl.opening} ACPL</strong> and a <strong>${sfOv.phase_blunder_rate.opening}%</strong> blunder rate in your first 10 moves (${sfR.phase_acpl.opening} in Rapid, ${sfB.phase_acpl.opening} in Blitz). You consistently exit the opening with playable or better positions.
               </div>
             </div>
             <div class="insight-item">
               <div class="insight-title">
                 <span>2. Dominant Long-Game &amp; Endgame Grinder</span>
-                <span class="tag good">61.9% Rapid Score</span>
+                <span class="tag good">${longRp.score_rate}% Rapid Score</span>
               </div>
               <div class="insight-body">
-                When games reach 36+ moves, your score jumps to <strong>${rp.length_buckets["Long / Endgame (36+ moves)"].score_rate}% in Rapid</strong>, <strong>${bl.length_buckets["Long / Endgame (36+ moves)"].score_rate}% in Blitz</strong>, and <strong>${ov.length_buckets["Long / Endgame (36+ moves)"].score_rate}% overall</strong>—far higher than your sub-35 move games (${ov.length_buckets["Medium (20-35 moves)"].score_rate}%).
+                When games reach 36+ moves, your score jumps to <strong>${longRp.score_rate}% in Rapid</strong>, <strong>${longBl.score_rate}% in Blitz</strong>, and <strong>${longOv.score_rate}% overall</strong>—far higher than your sub-35 move games (${ov.length_buckets["Medium (20-35 moves)"].score_rate}%).
               </div>
             </div>
             <div class="insight-item">
               <div class="insight-title">
                 <span>3. Lethal 1. c4 English Opening as White</span>
-                <span class="tag good">59.0% in Rapid</span>
+                <span class="tag good">${c4rp ? c4rp.score_rate : "—"}% in Rapid</span>
               </div>
               <div class="insight-body">
-                While <strong>1. d4</strong> is your workhorse (4,337 games, 53.5%), your <strong>1. c4 English</strong> scores <strong>56.1% overall</strong> across 800 games—and a massive <strong>59.0% in Rapid</strong> (62.2% vs King's English, 66.7% in Four Knights Quiet Line).
+                While <strong>1. d4</strong> is your workhorse (${d4ov ? d4ov.games.toLocaleString() : "—"} games, ${d4ov ? d4ov.score_rate : "—"}%), your <strong>1. c4 English</strong> scores <strong>${c4ov ? c4ov.score_rate : "—"}% overall</strong> across ${c4ov ? c4ov.games : "—"} games—and a strong <strong>${c4rp ? c4rp.score_rate : "—"}% in Rapid</strong>${(kingsEnglish && fourKnights) ? ` (${kingsEnglish.score_rate}% vs King's English, ${fourKnights.score_rate}% in the Four Knights Quiet Line)` : ""}.
               </div>
             </div>
             <div class="insight-item">
               <div class="insight-title">
-                <span>4. Strong Queenside Castling &amp; 1...c5 Benoni/Sicilian</span>
-                <span class="tag good">54.5% O-O-O</span>
+                <span>4. Strong Queenside Castling &amp; 1...c5 vs d4</span>
+                <span class="tag good">${ov.castling.queenside.score_rate}% O-O-O</span>
               </div>
               <div class="insight-body">
-                You score <strong>${ov.castling.queenside.score_rate}%</strong> when castling queenside (vs ${ov.castling.kingside.score_rate}% kingside). As Black against 1. d4, <strong>1...c5 (Benoni)</strong> scores <strong>69.4% in Rapid</strong> and 52.1% overall.
+                You score <strong>${ov.castling.queenside.score_rate}%</strong> when castling queenside (vs ${ov.castling.kingside.score_rate}% kingside). As Black against 1. d4, <strong>1...c5</strong> scores <strong>${benoniRp ? benoniRp.score_rate : "—"}% in Rapid</strong> and ${benoniOv ? benoniOv.score_rate : "—"}% overall.
               </div>
             </div>
           </div>
@@ -193,25 +276,25 @@
                 <span class="tag bad">ACPL ${sfOv.phase_acpl.middlegame}</span>
               </div>
               <div class="insight-body">
-                Your ACPL nearly <strong>triples</strong> from Opening (${sfOv.phase_acpl.opening}) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), with a <strong>${sfOv.phase_blunder_rate.middlegame}%</strong> blunder rate per move. Top Stockfish culprits: <strong>Hung Pieces (${sfOv.motifs["Hung Piece / En Prise"] || 0})</strong>, <strong>King Safety Checks (${sfOv.motifs["King Safety / Check Tactic"] || 0})</strong>, and <strong>Allowed Forks (${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0})</strong>.
+                Your ACPL jumps from Opening (${sfOv.phase_acpl.opening}) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), with a <strong>${sfOv.phase_blunder_rate.middlegame}%</strong> blunder rate per move. Top Stockfish culprits: <strong>Hung Pieces (${sfOv.motifs["Hung Piece / En Prise"] || 0})</strong>, <strong>King Safety Checks (${sfOv.motifs["King Safety / Check Tactic"] || 0})</strong>, and <strong>Allowed Forks (${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0})</strong>.
               </div>
             </div>
             <div class="insight-item weakness">
               <div class="insight-title">
                 <span>2. Severe Tilt Drop After 2+ Losses</span>
-                <span class="tag bad">-10.5% in Rapid</span>
+                <span class="tag bad">-${tiltDrop}% in Rapid</span>
               </div>
               <div class="insight-body">
-                In Rapid, you score <strong>56.3%</strong> in a fresh session and <strong>58.4%</strong> after 2+ wins, but crash to <strong>47.5% after 2 losses</strong> and <strong>45.8% after 3+ losses</strong>. Stopping after 2 consecutive losses is the single easiest Elo gain in your profile.
+                In Rapid, you score <strong>${tiltFresh}%</strong> in a fresh session and <strong>${tilt2w}%</strong> after 2+ wins, but crash to <strong>${tilt2l}% after 2 losses</strong> and <strong>${tilt3l}% after 3+ losses</strong>. Stopping after 2 consecutive losses is the single easiest Elo gain in your profile.
               </div>
             </div>
             <div class="insight-item weakness">
               <div class="insight-title">
-                <span>3. Leaving Your King Uncastled (21% of Games)</span>
-                <span class="tag bad">48.4% Score</span>
+                <span>3. Leaving Your King Uncastled (${ov.castling.none.pct}% of Games)</span>
+                <span class="tag bad">${ov.castling.none.score_rate}% Score</span>
               </div>
               <div class="insight-body">
-                Across 2,697 games where you didn't castle, your score drops to <strong>48.4%</strong> (and <strong>46.5% in Blitz</strong>). Prioritizing king safety before launching middlegame attacks directly cuts down your King Safety &amp; Allowed Checkmate blunders.
+                Across ${ov.castling.none.games.toLocaleString()} games where you didn't castle, your score drops to <strong>${ov.castling.none.score_rate}%</strong> (and <strong>${bl.castling.none.score_rate}% in Blitz</strong>). Prioritizing king safety before launching middlegame attacks directly cuts down your King Safety &amp; Allowed Checkmate blunders.
               </div>
             </div>
             <div class="insight-item weakness">
@@ -220,7 +303,7 @@
                 <span class="tag warn">Actionable Fixes</span>
               </div>
               <div class="insight-body">
-                Patch these high-frequency leaks: <strong>1. c4 vs Agincourt</strong> (31.7% in 60 games), <strong>1. d4 d5 as Black in Rapid</strong> (47.7% in 222 games), <strong>Smith-Morra Accepted in Blitz</strong> (35.3% in 34 games), and <strong>Bullet flagging</strong> (22.0% of Bullet losses are on time).
+                Patch these high-frequency leaks: ${leak("1. c4 vs the Agincourt Defense", agincourt)}, ${leak("1. d4 d5 as Black in Rapid", d4d5rp)}, ${leak("Smith-Morra Gambit Accepted in Blitz", smithMorra)}, and <strong>Bullet flagging</strong> (${bu.time_trouble.timeout_loss_pct}% of Bullet losses are on time).
               </div>
             </div>
           </div>
@@ -293,15 +376,15 @@
           </div>
           <div class="insight-item action">
             <div class="insight-title"><span>Week 2: Enforce the 2-Loss Tilt Stop Rule</span><span class="tag warn">+60–80 Elo</span></div>
-            <div class="insight-body">Your data proves your win rate collapses after 2 straight losses (56.3% → 45.8% in Rapid). Hard rule: after 2 consecutive losses, stop rated games and review the 2 losses or do 5 puzzles instead.</div>
+            <div class="insight-body">Your data proves your win rate collapses after 2 straight losses (${tiltFresh}% → ${tilt3l}% in Rapid). Hard rule: after 2 consecutive losses, stop rated games and review the 2 losses or do 5 puzzles instead.</div>
           </div>
           <div class="insight-item action">
             <div class="insight-title"><span>Week 3: Patch Your 3 Biggest Opening Leaks</span><span class="tag warn">Repertoire</span></div>
-            <div class="insight-body">1) Learn a clean setup vs <strong>Agincourt (1. c4 e6)</strong>; 2) Against <strong>Smith-Morra (1. e4 c5 2. d4 cxd4 3. c3)</strong>, switch to the solid <strong>3...Nf6</strong> declined line instead of accepting; 3) Lean into <strong>1...c5 / 1...Nf6</strong> vs 1. d4 in Rapid or tighten your 1...d5 QGD lines.</div>
+            <div class="insight-body">1) Learn a clean setup vs <strong>the Agincourt (1. c4 e6)</strong>; 2) Against <strong>the Smith-Morra (1. e4 c5 2. d4 cxd4 3. c3)</strong>, switch to the solid <strong>3...Nf6</strong> declined line instead of accepting; 3) Lean into <strong>1...c5 / 1...Nf6</strong> vs 1. d4 in Rapid or tighten your 1...d5 QGD lines.</div>
           </div>
           <div class="insight-item action">
-            <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">ACPL 90 → 50</span></div>
-            <div class="insight-body">You already outlast opponents into 36+ move endgames (61.9% Rapid score!), yet Stockfish flags <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong> (${stockfish.formats.rapid.phase_acpl.endgame} ACPL in Rapid endgames). Drill rook-endgame activity and passed-pawn calculation to convert even more winning positions cleanly.</div>
+            <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">ACPL ${sfR.phase_acpl.endgame} → 50</span></div>
+            <div class="insight-body">You already outlast opponents into 36+ move endgames (${longRp.score_rate}% Rapid score!), yet Stockfish flags <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong> (${sfR.phase_acpl.endgame} ACPL in Rapid endgames). Drill rook-endgame activity and passed-pawn calculation to convert even more winning positions cleanly.</div>
           </div>
         </div>
       </div>
@@ -797,12 +880,22 @@
 
   /* ==================== 4. INTERACTIVE TACTICS & BLUNDER LAB ==================== */
   function getFilteredPuzzles() {
+    const now = Date.now();
     return stockfish.puzzles.filter((p) => {
       if (trainerState.fmt !== "all" && p.tc !== trainerState.fmt) return false;
       if (trainerState.motif !== "all" && p.motif !== trainerState.motif) return false;
       if (trainerState.phase !== "all" && p.phase !== trainerState.phase) return false;
+      const pr = progFor(p.id);
+      if (trainerState.status === "unsolved" && pr.solved) return false;
+      if (trainerState.status === "failed" && !(pr.wrong > 0 && !pr.solved)) return false;
+      if (trainerState.status === "due" && !(pr.attempts > 0 && pr.due <= now)) return false;
       return true;
     });
+  }
+
+  function dueCount() {
+    const now = Date.now();
+    return stockfish.puzzles.filter((p) => { const pr = progFor(p.id); return pr.attempts > 0 && pr.due <= now; }).length;
   }
 
   function resetPuzzleInteraction() {
@@ -810,6 +903,22 @@
     trainerState.hintSq = null;
     trainerState.revealed = false;
     trainerState.feedback = null;
+    trainerState.pvIndex = 0;
+    trainerState.pendingPromo = null;
+    trainerState._revealCounted = false;
+  }
+
+  function motifAccuracy() {
+    // {motif: {seen, solved}} from persistent progress
+    const acc = {};
+    stockfish.puzzles.forEach((p) => {
+      const pr = progFor(p.id);
+      if (pr.attempts === 0) return;
+      acc[p.motif] = acc[p.motif] || { seen: 0, solved: 0 };
+      acc[p.motif].seen += 1;
+      if (pr.solved) acc[p.motif].solved += 1;
+    });
+    return acc;
   }
 
   function renderTrainerPage() {
@@ -817,18 +926,30 @@
     const list = getFilteredPuzzles();
     if (trainerState.currentIdx >= list.length) trainerState.currentIdx = 0;
     const pz = list[trainerState.currentIdx] || null;
+    const total = stockfish.puzzles.length;
+    const firstTryPct = session.attempts ? Math.round((session.firstTry / Math.max(session.solved, 1)) * 100) : 0;
 
     root.innerHTML = `
       <div class="page-header">
         <div>
           <h1 class="page-title">🎯 Personalized Tactics &amp; Blunder Lab</h1>
           <p class="page-subtitle">
-            Real positions from <strong>your own games</strong> where Stockfish 19 found a decisive move or caught a blunder. Click a piece, then click its destination square to solve.
+            Real positions from <strong>your own games</strong> where Stockfish 19 found a decisive move or caught a blunder.
+            Click or drag a piece to its square — legal moves are shown, and you can play out the engine line after solving.
           </p>
         </div>
         <div class="tag good" style="font-size:14px;padding:7px 14px">
-          Solved: ${trainerState.solvedIds.size} / ${stockfish.puzzles.length}
+          Solved: ${solvedCount()} / ${total}
         </div>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat-chip"><span class="stat-k">Session solved</span><span class="stat-v">${session.solved}</span></div>
+        <div class="stat-chip"><span class="stat-k">Attempts</span><span class="stat-v">${session.attempts}</span></div>
+        <div class="stat-chip"><span class="stat-k">First-try</span><span class="stat-v">${firstTryPct}%</span></div>
+        <div class="stat-chip"><span class="stat-k">Current streak</span><span class="stat-v">${session.streak}🔥</span></div>
+        <div class="stat-chip"><span class="stat-k">Best streak</span><span class="stat-v">${session.bestStreak}</span></div>
+        <div class="stat-chip"><span class="stat-k">Review due</span><span class="stat-v">${dueCount()}</span></div>
       </div>
 
       <div class="controls-row">
@@ -840,12 +961,18 @@
           `).join("")}
         </div>
 
-        <select class="select-box" id="tr-motif-sel">
-          <option value="all">All Motifs (${stockfish.puzzles.length})</option>
+        <div class="seg-group" id="tr-status-seg">
+          ${[["all", "All"], ["unsolved", "Unsolved"], ["failed", "Failed"], ["due", "Review due"]].map(([k, lbl]) => `
+            <button class="seg-btn ${trainerState.status === k ? "active" : ""}" data-status="${k}">${lbl}</button>
+          `).join("")}
+        </div>
+
+        <select class="select-box" id="tr-motif-sel" aria-label="Filter by motif">
+          <option value="all">All Motifs (${total})</option>
           ${allMotifs.map((m) => `<option value="${esc(m)}" ${trainerState.motif === m ? "selected" : ""}>${esc(m)}</option>`).join("")}
         </select>
 
-        <select class="select-box" id="tr-phase-sel">
+        <select class="select-box" id="tr-phase-sel" aria-label="Filter by phase">
           <option value="all">All Phases</option>
           ${["opening", "middlegame", "endgame"].map((ph) => `
             <option value="${ph}" ${trainerState.phase === ph ? "selected" : ""}>${ph[0].toUpperCase() + ph.slice(1)}</option>
@@ -853,7 +980,7 @@
         </select>
       </div>
 
-      ${!pz ? `<div class="card">No puzzles match this filter. Try selecting "All Motifs" or "All Phases".</div>` : `
+      ${!pz ? `<div class="card">No puzzles match this filter. Try "All" status or a different motif/phase.</div>` : `
         <div class="trainer-grid">
           <div class="board-shell">
             <div class="board-top-bar">
@@ -863,8 +990,21 @@
             <div id="trainer-board"></div>
             <div class="board-bottom-bar">
               <span><strong>saumitraphatak</strong> (${pz.my_rating}) • ${pz.color === "white" ? "White to move" : "Black to move"}</span>
-              <span>Move ${pz.move_number}</span>
+              <span>
+                <button class="btn tiny" id="btn-flip" title="Flip board">⇅ Flip</button>
+                Move ${pz.move_number}
+              </span>
             </div>
+            ${trainerState.revealed ? `
+              <div class="pv-bar">
+                <span class="pv-label">Engine line</span>
+                <button class="btn tiny" id="pv-start" title="Start of line">⏮</button>
+                <button class="btn tiny" id="pv-prev" title="Previous move">◀</button>
+                <span class="pv-pos mono">${trainerState.pvIndex} / ${pz.pv_san.length}</span>
+                <button class="btn tiny" id="pv-next" title="Next move">▶</button>
+                <span class="pv-moves mono">${pz.pv_san.map((s, i) => `<span class="${i < trainerState.pvIndex ? "pv-done" : ""}">${esc(s)}</span>`).join(" ")}</span>
+              </div>
+            ` : ""}
           </div>
 
           <div class="card" style="margin-bottom:0">
@@ -872,6 +1012,7 @@
               <div>
                 <span class="tag warn">${esc(pz.motif)}</span>
                 <span class="tag info" style="margin-left:6px;text-transform:capitalize">${esc(pz.phase)}</span>
+                ${progFor(pz.id).solved ? `<span class="tag good" style="margin-left:6px">✅ Solved</span>` : progFor(pz.id).wrong > 0 ? `<span class="tag bad" style="margin-left:6px">Missed ${progFor(pz.id).wrong}×</span>` : ""}
               </div>
               <span class="card-note">Puzzle ${trainerState.currentIdx + 1} of ${list.length}</span>
             </div>
@@ -881,160 +1022,257 @@
               Played on ${esc(pz.date)} • Game result: <strong style="text-transform:capitalize">${esc(pz.outcome)}</strong> • Eval before move: <strong class="mono">${fmtEval(pz.cp_before, pz.mate_before)}</strong>
             </div>
 
-            ${trainerState.feedback ? `
-              <div class="feedback-box ${trainerState.feedback.type}">
-                ${trainerState.feedback.html}
+            ${trainerState.pendingPromo ? `
+              <div class="feedback-box info">
+                <strong>Promote to:</strong>
+                <div class="promo-row">
+                  ${["q", "r", "b", "n"].map((pp) => `<button class="btn promo-btn" data-promo="${pp}">${{ q: "♛ Queen", r: "♜ Rook", b: "♝ Bishop", n: "♞ Knight" }[pp]}</button>`).join("")}
+                </div>
               </div>
+            ` : trainerState.feedback ? `
+              <div class="feedback-box ${trainerState.feedback.type}">${trainerState.feedback.html}</div>
             ` : `
               <div class="feedback-box">
-                Find the best move for <strong>${pz.color === "white" ? "White" : "Black"}</strong>! (In the game, you played a move that dropped <strong>${(pz.cp_loss / 100).toFixed(1)} pawns</strong>.)
+                Find the best move for <strong>${pz.color === "white" ? "White" : "Black"}</strong>.
+                (In the game you played a move that dropped <strong>${(pz.cp_loss / 100).toFixed(1)} pawns</strong>.)
               </div>
             `}
 
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-              <button class="btn amber" id="btn-hint">💡 Hint</button>
-              <button class="btn" id="btn-reveal">👁️ Show Solution</button>
+              ${!trainerState.revealed ? `
+                <button class="btn amber" id="btn-hint">💡 Hint</button>
+                <button class="btn" id="btn-reveal">👁️ Show Solution</button>
+              ` : ""}
               <button class="btn primary" id="btn-next">Next Puzzle →</button>
-              <a class="pill-link" href="${esc(pz.url)}" target="_blank" rel="noopener">Open Game ↗</a>
+              <a class="pill-link ${navigator.onLine ? "" : "disabled"}" id="game-link" href="${esc(pz.url)}" target="_blank" rel="noopener"
+                 title="${navigator.onLine ? "Open the full game on Chess.com" : "You're offline — reconnect to open the game"}">Open Game ↗</a>
             </div>
 
             <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em">
               Queue (${list.length} puzzles)
             </div>
             <div class="puzzle-list-mini">
-              ${list.map((item, idx) => `
-                <button class="puzzle-row-btn ${idx === trainerState.currentIdx ? "active" : ""} ${trainerState.solvedIds.has(item.id) ? "solved" : ""}" data-pidx="${idx}">
+              ${list.map((item, idx) => {
+                const ip = progFor(item.id);
+                return `
+                <button class="puzzle-row-btn ${idx === trainerState.currentIdx ? "active" : ""} ${ip.solved ? "solved" : ""}" data-pidx="${idx}">
                   <span>
-                    ${trainerState.solvedIds.has(item.id) ? "✅ " : ""}
+                    ${ip.solved ? "✅ " : ip.wrong > 0 ? "❌ " : ""}
                     <strong>#${item.id}</strong> ${esc(item.motif)}
                   </span>
                   <span style="color:var(--text-dim)">${item.tc.toUpperCase()} • -${(item.cp_loss / 100).toFixed(1)}</span>
                 </button>
-              `).join("")}
+              `;
+              }).join("")}
             </div>
+
+            ${(() => {
+              const acc = motifAccuracy();
+              const rows = Object.entries(acc).sort((a, b) => b[1].seen - a[1].seen);
+              if (!rows.length) return "";
+              return `
+                <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+                  <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px">Your accuracy by motif</div>
+                  <div class="bar-list">
+                    ${rows.map(([m, d]) => {
+                      const rate = Math.round((d.solved / d.seen) * 100);
+                      return `
+                        <div class="bar-row">
+                          <div class="bar-top">
+                            <span class="bar-label">${esc(m)}</span>
+                            <span class="bar-val">${d.solved}/${d.seen} • <strong>${rate}%</strong></span>
+                          </div>
+                          <div class="bar-track"><div class="bar-fill ${rate >= 70 ? "" : rate >= 45 ? "amber" : "rose"}" style="width:${rate}%"></div></div>
+                        </div>`;
+                    }).join("")}
+                  </div>
+                </div>`;
+            })()}
           </div>
         </div>
       `}
     `;
 
-    // Wire filters
+    // ---- wire filters ----
     root.querySelectorAll("#tr-fmt-seg .seg-btn").forEach((b) => {
-      b.addEventListener("click", () => {
-        trainerState.fmt = b.dataset.fmt;
-        trainerState.currentIdx = 0;
-        resetPuzzleInteraction();
-        renderTrainerPage();
-      });
+      b.addEventListener("click", () => { trainerState.fmt = b.dataset.fmt; trainerState.currentIdx = 0; resetPuzzleInteraction(); renderTrainerPage(); });
+    });
+    root.querySelectorAll("#tr-status-seg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { trainerState.status = b.dataset.status; trainerState.currentIdx = 0; resetPuzzleInteraction(); renderTrainerPage(); });
     });
     document.getElementById("tr-motif-sel").addEventListener("change", (e) => {
-      trainerState.motif = e.target.value;
-      trainerState.currentIdx = 0;
-      resetPuzzleInteraction();
-      renderTrainerPage();
+      trainerState.motif = e.target.value; trainerState.currentIdx = 0; resetPuzzleInteraction(); renderTrainerPage();
     });
     document.getElementById("tr-phase-sel").addEventListener("change", (e) => {
-      trainerState.phase = e.target.value;
-      trainerState.currentIdx = 0;
-      resetPuzzleInteraction();
-      renderTrainerPage();
+      trainerState.phase = e.target.value; trainerState.currentIdx = 0; resetPuzzleInteraction(); renderTrainerPage();
     });
 
     if (!pz) return;
 
-    const flipped = pz.color === "black";
-    const bestFrom = pz.best_uci.slice(0, 2);
-    const bestTo = pz.best_uci.slice(2, 4);
-    const playedFrom = pz.played_uci.slice(0, 2);
-    const playedTo = pz.played_uci.slice(2, 4);
+    // Offline game link guard
+    const gl = document.getElementById("game-link");
+    if (gl && !navigator.onLine) gl.addEventListener("click", (e) => e.preventDefault());
 
+    const myPrefix = pz.color === "white" ? "w" : "b";
+    const flipped = (typeof trainerState.flipOverride === "boolean") ? trainerState.flipOverride : (pz.color === "black");
+
+    // Position currently shown (solve position, or stepped through the PV during review)
+    const solveGame = new MiniChess(pz.fen);
+    let shownFen = pz.fen;
+    let lastMove = null;
+    let legalDests = [];
     const arrows = [];
     const highlightGood = [];
     const highlightBad = [];
+
     if (trainerState.revealed) {
-      arrows.push({ from: bestFrom, to: bestTo, color: "#10b981" });
-      arrows.push({ from: playedFrom, to: playedTo, color: "#f43f5e" });
-      highlightGood.push(bestFrom, bestTo);
-      highlightBad.push(playedFrom, playedTo);
+      const gp = new MiniChess(pz.fen);
+      for (let i = 0; i < trainerState.pvIndex; i++) {
+        const m = gp.moveSan(pz.pv_san[i]);
+        if (!m) break;
+        lastMove = { from: m.fromName, to: m.toName };
+      }
+      shownFen = gp.fen();
+      if (trainerState.pvIndex === 0) {
+        const bF = pz.best_uci.slice(0, 2), bT = pz.best_uci.slice(2, 4);
+        const pF = pz.played_uci.slice(0, 2), pT = pz.played_uci.slice(2, 4);
+        arrows.push({ from: bF, to: bT, color: "#10b981" });
+        if (pz.played_uci.slice(0, 4) !== pz.best_uci.slice(0, 4)) arrows.push({ from: pF, to: pT, color: "#f43f5e" });
+        highlightGood.push(bF, bT);
+        if (pz.played_uci.slice(0, 4) !== pz.best_uci.slice(0, 4)) highlightBad.push(pF, pT);
+      }
+    } else if (trainerState.selectedSq) {
+      legalDests = solveGame.legalDestinations(trainerState.selectedSq).map((d) => d.to);
+    }
+    if (trainerState.hintSq && !trainerState.revealed) { /* hintSq rendered below */ }
+
+    function finalizeMove(from, to, promo) {
+      const attempt4 = from + to;
+      const bestNoPromo = pz.best_uci.slice(0, 4);
+      const playedNoPromo = pz.played_uci.slice(0, 4);
+      const bestPromo = pz.best_uci.length > 4 ? pz.best_uci[4] : null;
+      const playedPromo = pz.played_uci.length > 4 ? pz.played_uci[4] : null;
+      const correct = attempt4 === bestNoPromo && (bestPromo ? promo === bestPromo : true);
+      const played = attempt4 === playedNoPromo && (playedPromo ? promo === playedPromo : true);
+
+      // SAN of the attempt, for nicer feedback
+      let attemptSan = attempt4;
+      try { const c = new MiniChess(pz.fen); const mm = c.move(from + to + (promo || "")); if (mm) attemptSan = mm.san; } catch (e) { /* ignore */ }
+
+      trainerState.selectedSq = null;
+      trainerState.pendingPromo = null;
+
+      if (correct) {
+        recordAttempt(pz, true);
+        trainerState.revealed = true;
+        trainerState.pvIndex = 0;
+        trainerState.feedback = {
+          type: "success",
+          html: `<strong>✅ Correct — ${esc(pz.best_san)}</strong> is Stockfish 19's top move!<br/>
+            <span style="opacity:0.9">Engine line: <span class="mono">${esc(pz.pv_san.join(" "))}</span>. In the game you played <span class="mono">${esc(pz.played_san)}</span> (dropping ${(pz.cp_loss / 100).toFixed(1)} pawns). Use the ▶ stepper to play out the line.</span>`,
+        };
+      } else if (played) {
+        recordAttempt(pz, false);
+        trainerState.feedback = {
+          type: "error",
+          html: `<strong>⚠️ That's the exact move you played in the game (${esc(pz.played_san)}).</strong><br/>
+            It drops the eval from <span class="mono">${fmtEval(pz.cp_before, pz.mate_before)}</span> to <span class="mono">${fmtEval(pz.cp_after, null)}</span>. Look for a sharper move, or use Hint.`,
+        };
+      } else {
+        recordAttempt(pz, false);
+        trainerState.feedback = {
+          type: "error",
+          html: `<strong>Not the key move (${esc(attemptSan)}).</strong> Look again for the <em>${esc(pz.motif)}</em> idea, or click <strong>Hint</strong>.`,
+        };
+      }
+      renderTrainerPage();
+    }
+
+    function attemptMove(from, to) {
+      if (trainerState.revealed) return;
+      if (!solveGame.isLegal(from, to)) {
+        // illegal — ignore silently but keep selection cleared
+        trainerState.selectedSq = null;
+        renderTrainerPage();
+        return;
+      }
+      const piece = solveGame.get(from);
+      const toRank = to[1];
+      const isPromo = piece && piece.toUpperCase() === "P" && (toRank === "8" || toRank === "1");
+      if (isPromo) { trainerState.pendingPromo = { from, to }; renderTrainerPage(); return; }
+      finalizeMove(from, to, null);
     }
 
     ChessUI.renderBoard(document.getElementById("trainer-board"), {
-      fen: pz.fen,
+      fen: shownFen,
       flipped,
-      selectedSq: trainerState.selectedSq,
-      hintSq: trainerState.hintSq,
+      selectedSq: trainerState.revealed ? null : trainerState.selectedSq,
+      hintSq: trainerState.revealed ? null : trainerState.hintSq,
+      legalDests,
+      lastMove,
       highlightGood,
       highlightBad,
       arrows,
       onSquareClick: (sq, piece) => {
-        if (trainerState.revealed) return;
-        const myPrefix = pz.color === "white" ? "w" : "b";
-
+        if (trainerState.revealed || trainerState.pendingPromo) return;
         if (!trainerState.selectedSq) {
-          if (piece && piece.startsWith(myPrefix)) {
-            trainerState.selectedSq = sq;
-            renderTrainerPage();
-          }
+          if (piece && piece.startsWith(myPrefix)) { trainerState.selectedSq = sq; renderTrainerPage(); }
           return;
         }
-
-        if (sq === trainerState.selectedSq) {
-          trainerState.selectedSq = null;
-          renderTrainerPage();
-          return;
-        }
-
-        // Clicking another of own pieces switches selection
-        if (piece && piece.startsWith(myPrefix)) {
-          trainerState.selectedSq = sq;
-          renderTrainerPage();
-          return;
-        }
-
-        const attempt = trainerState.selectedSq + sq;
-        trainerState.selectedSq = null;
-
-        if (attempt === pz.best_uci.slice(0, 4)) {
-          trainerState.solvedIds.add(pz.id);
-          saveSolved();
-          trainerState.revealed = true;
-          trainerState.feedback = {
-            type: "success",
-            html: `<strong>✅ Correct! ${esc(pz.best_san)}</strong> is Stockfish 19's top move!<br/>
-              <span style="opacity:0.9">Best line: <span class="mono">${esc(pz.pv_san.join(" "))}</span> • In the game you played <span class="mono">${esc(pz.played_san)}</span> (dropping ${(pz.cp_loss / 100).toFixed(1)} pawns).</span>`,
-          };
-        } else if (attempt === pz.played_uci.slice(0, 4)) {
-          trainerState.feedback = {
-            type: "error",
-            html: `<strong>⚠️ That's the exact move you played in the game (${esc(pz.played_san)})!</strong><br/>
-              It drops eval from <span class="mono">${fmtEval(pz.cp_before, pz.mate_before)}</span> to <span class="mono">${fmtEval(pz.cp_after, null)}</span>. Try a sharper move or click <strong>Hint</strong>.`,
-          };
-        } else {
-          trainerState.feedback = {
-            type: "error",
-            html: `<strong>Not quite (${attempt.slice(0,2)}→${attempt.slice(2,4)}).</strong> Look closer for the <em>${esc(pz.motif)}</em> motif, or click <strong>Hint</strong>.`,
-          };
-        }
-        renderTrainerPage();
+        if (sq === trainerState.selectedSq) { trainerState.selectedSq = null; renderTrainerPage(); return; }
+        if (piece && piece.startsWith(myPrefix)) { trainerState.selectedSq = sq; renderTrainerPage(); return; }
+        attemptMove(trainerState.selectedSq, sq);
+      },
+      onMove: (from, to) => {
+        if (trainerState.revealed || trainerState.pendingPromo) return;
+        const piece = solveGame.get(from);
+        if (!piece || !piece.startsWith(myPrefix)) return;
+        attemptMove(from, to);
       },
     });
 
-    document.getElementById("btn-hint").addEventListener("click", () => {
-      trainerState.hintSq = bestFrom;
-      trainerState.feedback = {
-        type: "info",
-        html: `<strong>💡 Hint:</strong> Look at moving the piece on <strong class="mono">${bestFrom}</strong>.`,
-      };
+    // ---- buttons ----
+    const flipBtn = document.getElementById("btn-flip");
+    if (flipBtn) flipBtn.addEventListener("click", () => {
+      trainerState.flipOverride = !flipped;
       renderTrainerPage();
     });
 
-    document.getElementById("btn-reveal").addEventListener("click", () => {
-      trainerState.revealed = true;
-      trainerState.feedback = {
-        type: "info",
-        html: `<strong>🟢 Best Move: <span class="mono">${esc(pz.best_san)}</span></strong> (green arrow) • <strong>🔴 You Played: <span class="mono">${esc(pz.played_san)}</span></strong> (red arrow)<br/>
-          Engine PV: <span class="mono">${esc(pz.pv_san.join(" "))}</span> • Eval swing: <span class="mono">${fmtEval(pz.cp_before, pz.mate_before)} → ${fmtEval(pz.cp_after, null)}</span>`,
-      };
-      renderTrainerPage();
+    if (!trainerState.revealed) {
+      const hintBtn = document.getElementById("btn-hint");
+      if (hintBtn) hintBtn.addEventListener("click", () => {
+        trainerState.hintSq = pz.best_uci.slice(0, 2);
+        trainerState.feedback = { type: "info", html: `<strong>💡 Hint:</strong> move the piece on <strong class="mono">${pz.best_uci.slice(0, 2)}</strong>.` };
+        renderTrainerPage();
+      });
+      const revealBtn = document.getElementById("btn-reveal");
+      if (revealBtn) revealBtn.addEventListener("click", () => {
+        if (!progFor(pz.id).solved && !trainerState._revealCounted) { recordAttempt(pz, false); trainerState._revealCounted = true; }
+        trainerState.revealed = true;
+        trainerState.pvIndex = 0;
+        trainerState.feedback = {
+          type: "info",
+          html: `<strong>🟢 Best: <span class="mono">${esc(pz.best_san)}</span></strong> (green) • <strong>🔴 You played: <span class="mono">${esc(pz.played_san)}</span></strong> (red)<br/>
+            Engine PV: <span class="mono">${esc(pz.pv_san.join(" "))}</span> • Eval swing: <span class="mono">${fmtEval(pz.cp_before, pz.mate_before)} → ${fmtEval(pz.cp_after, null)}</span>`,
+        };
+        renderTrainerPage();
+      });
+    } else {
+      const atStart = () => { trainerState.pvIndex = 0; renderTrainerPage(); };
+      const prev = () => { trainerState.pvIndex = Math.max(0, trainerState.pvIndex - 1); renderTrainerPage(); };
+      const next = () => { trainerState.pvIndex = Math.min(pz.pv_san.length, trainerState.pvIndex + 1); renderTrainerPage(); };
+      const s = document.getElementById("pv-start"); if (s) s.addEventListener("click", atStart);
+      const p = document.getElementById("pv-prev"); if (p) p.addEventListener("click", prev);
+      const n = document.getElementById("pv-next"); if (n) n.addEventListener("click", next);
+    }
+
+    // promotion chooser
+    root.querySelectorAll(".promo-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        const pend = trainerState.pendingPromo;
+        if (!pend) return;
+        finalizeMove(pend.from, pend.to, b.dataset.promo);
+      });
     });
 
     document.getElementById("btn-next").addEventListener("click", () => {

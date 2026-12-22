@@ -619,6 +619,52 @@ tr:hover td { background: rgba(255, 255, 255, 0.02); }
 .puzzle-row-btn.active { border-color: var(--sky); background: rgba(56, 189, 248, 0.12); }
 .puzzle-row-btn.solved { border-left: 3px solid var(--emerald); }
 
+/* Session stat strip */
+.stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.stat-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 14px;
+  min-width: 96px;
+}
+.stat-k { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.stat-v { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+
+/* Small buttons */
+.btn.tiny { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+
+/* PV stepper */
+.pv-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.pv-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); font-weight: 600; }
+.pv-pos { color: var(--text-muted); }
+.pv-moves { color: var(--text-muted); }
+.pv-moves .pv-done { color: var(--emerald); font-weight: 700; }
+
+/* Promotion chooser */
+.promo-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.promo-btn { background: var(--surface-3); }
+
+/* Offline-disabled link */
+.pill-link.disabled { opacity: 0.45; cursor: not-allowed; }
+
 /* Tooltip */
 .chart-tooltip {
   position: fixed;
