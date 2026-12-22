@@ -289,5 +289,5 @@
     return false;
   }
 
-  window.ChessBots = { makeBot, chooseMove, newGame, evalBoard, strengthFor, bookKey, _scoreRootMoves: scoreRootMoves };
+  window.ChessBots = { makeBot, chooseMove, newGame, evalBoard, strengthFor, paramsForRating: strengthFor, bookKey, _scoreRootMoves: scoreRootMoves };
 })();

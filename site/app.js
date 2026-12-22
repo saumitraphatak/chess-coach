@@ -453,6 +453,16 @@
             <span class="tag good">Keep Leveraging</span>
           </div>
           <div class="insight-list">
+            ${stockfish.browser_mode ? `
+            <div class="insight-item">
+              <div class="insight-title">
+                <span>1. Best Where It Counts</span>
+                <span class="tag good">${ov.color_stats.white.score_rate >= ov.color_stats.black.score_rate ? "White " + ov.color_stats.white.score_rate + "%" : "Black " + ov.color_stats.black.score_rate + "%"}</span>
+              </div>
+              <div class="insight-body">
+                You score <strong>${ov.color_stats.white.score_rate}%</strong> with White and <strong>${ov.color_stats.black.score_rate}%</strong> with Black. (Deep Stockfish metrics like ACPL and tactical motifs aren't computed for live profiles — but openings, activity, rivals, DNA, mate puzzles and ghost bots below are all live from your games.)
+              </div>
+            </div>` : `
             <div class="insight-item">
               <div class="insight-title">
                 <span>1. Rock-Solid Opening Phase</span>
@@ -461,7 +471,7 @@
               <div class="insight-body">
                 Stockfish 19 measures only <strong>${sfOv.phase_acpl.opening} ACPL</strong> and a <strong>${sfOv.phase_blunder_rate.opening}%</strong> blunder rate in your first 10 moves (${sfR.phase_acpl.opening} in Rapid, ${sfB.phase_acpl.opening} in Blitz). You consistently exit the opening with playable or better positions.
               </div>
-            </div>
+            </div>`}
             <div class="insight-item">
               <div class="insight-title">
                 <span>2. Dominant Long-Game &amp; Endgame Grinder</span>
@@ -498,6 +508,16 @@
             <span class="tag bad">Fix First for +100 Elo</span>
           </div>
           <div class="insight-list">
+            ${stockfish.browser_mode ? `
+            <div class="insight-item weakness">
+              <div class="insight-title">
+                <span>1. Your Toughest Format</span>
+                <span class="tag bad">${(() => { const a = [["Rapid", rp], ["Blitz", bl], ["Bullet", bu]].filter((x) => x[1] && x[1].games > 20); if (!a.length) return "—"; const w = a.sort((p, q) => p[1].score_rate - q[1].score_rate)[0]; return w[0] + " " + w[1].score_rate + "%"; })()}</span>
+              </div>
+              <div class="insight-body">
+                Your score by format: Rapid <strong>${rp.score_rate}%</strong>, Blitz <strong>${bl.score_rate}%</strong>, Bullet <strong>${bu.score_rate}%</strong>. Put practice where it's lowest. (Tactical-motif and ACPL breakdowns need the offline Stockfish audit, available on the default profile.)
+              </div>
+            </div>` : `
             <div class="insight-item weakness">
               <div class="insight-title">
                 <span>1. Middlegame Blunder Spike (Moves 11–25)</span>
@@ -506,7 +526,7 @@
               <div class="insight-body">
                 Your ACPL jumps from Opening (${sfOv.phase_acpl.opening}) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), with a <strong>${sfOv.phase_blunder_rate.middlegame}%</strong> blunder rate per move. Top Stockfish culprits: <strong>Hung Pieces (${sfOv.motifs["Hung Piece / En Prise"] || 0})</strong>, <strong>King Safety Checks (${sfOv.motifs["King Safety / Check Tactic"] || 0})</strong>, and <strong>Allowed Forks (${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0})</strong>.
               </div>
-            </div>
+            </div>`}
             <div class="insight-item weakness">
               <div class="insight-title">
                 <span>2. Severe Tilt Drop After 2+ Losses</span>
@@ -610,7 +630,7 @@
         <div class="grid-2">
           <div class="insight-item action">
             <div class="insight-title"><span>Week 1: The "Blunder-Check" Middlegame Habit</span><span class="tag warn">Moves 11–25</span></div>
-            <div class="insight-body">Before every middlegame move, run a 3-second checklist: <em>Checks, Captures, Undefended Pieces</em>. Do 15 puzzles/day in the <strong>Tactics &amp; Blunder Lab</strong> filtered to <em>Hung Piece</em> and <em>Allowed Fork</em>.</div>
+            <div class="insight-body">Before every middlegame move, run a 3-second checklist: <em>Checks, Captures, Undefended Pieces</em>. ${stockfish.browser_mode ? "Then sharpen finishing with your <strong>Find Your Brilliance</strong> mate puzzles." : "Do 15 puzzles/day in the <strong>Tactics &amp; Blunder Lab</strong> filtered to <em>Hung Piece</em> and <em>Allowed Fork</em>."}</div>
           </div>
           <div class="insight-item action">
             <div class="insight-title"><span>Week 2: Enforce the 2-Loss Tilt Stop Rule</span><span class="tag warn">+60–80 Elo</span></div>
@@ -621,8 +641,8 @@
             <div class="insight-body">1) Learn a clean setup vs <strong>the Agincourt (1. c4 e6)</strong>; 2) Against <strong>the Smith-Morra (1. e4 c5 2. d4 cxd4 3. c3)</strong>, switch to the solid <strong>3...Nf6</strong> declined line instead of accepting; 3) Lean into <strong>1...c5 / 1...Nf6</strong> vs 1. d4 in Rapid or tighten your 1...d5 QGD lines.</div>
           </div>
           <div class="insight-item action">
-            <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">ACPL ${sfR.phase_acpl.endgame} → 50</span></div>
-            <div class="insight-body">You already outlast opponents into 36+ move endgames (${longRp.score_rate}% Rapid score!), yet Stockfish flags <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong> (${sfR.phase_acpl.endgame} ACPL in Rapid endgames). Drill rook-endgame activity and passed-pawn calculation to convert even more winning positions cleanly.</div>
+            <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">${longRp.score_rate}% long games</span></div>
+            <div class="insight-body">You already outlast opponents into 36+ move endgames (${longRp.score_rate}% Rapid score!)${stockfish.browser_mode ? "" : `, yet Stockfish flags <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong> (${sfR.phase_acpl.endgame} ACPL in Rapid endgames)`}. Drill rook-endgame activity and passed-pawn calculation to convert even more winning positions cleanly.</div>
           </div>
         </div>
       </div>
@@ -1031,7 +1051,7 @@
         title: "3. Slow Down in Rapid—You're Playing at Blitz Speed",
         impact: "+50–70 Elo",
         badgeType: "bad",
-        proof: `Only <strong>${rp.time_trouble.low_time_pct}%</strong> of your ${rp.games.toLocaleString()} Rapid games ever dip under 15 seconds (${rp.time_trouble.timeout_loss_pct}% timeout losses), yet your Rapid middlegame ACPL is <strong>${sfR.phase_acpl.middlegame}</strong>—almost identical to Blitz (${sfB.phase_acpl.middlegame})!`,
+        proof: `Only <strong>${rp.time_trouble.low_time_pct}%</strong> of your ${rp.games.toLocaleString()} Rapid games ever dip under 15 seconds (${rp.time_trouble.timeout_loss_pct}% timeout losses)${stockfish.browser_mode ? "." : `, yet your Rapid middlegame ACPL is <strong>${sfR.phase_acpl.middlegame}</strong>—almost identical to Blitz (${sfB.phase_acpl.middlegame})!`}`,
         hardRule: "You're leaving minutes on the clock while making Blitz-speed oversights. Between moves 11 and 25 in Rapid, force a 30–60 second think on every tactical turning point.",
         action: { label: "Drill Rapid Blunders →", go: () => { trainerState.fmt = "rapid"; trainerState.motif = "all"; trainerState.phase = "middlegame"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
       },
@@ -1041,9 +1061,9 @@
         catLabel: "Middlegame & Tactics",
         formats: ["rapid", "blitz", "bullet"],
         title: "4. Run the 3-Second Blunder Scan (Moves 11–25)",
-        impact: `ACPL ${sfOv.phase_acpl.middlegame} → 65`,
+        impact: stockfish.browser_mode ? `Fewer middlegame slips` : `ACPL ${sfOv.phase_acpl.middlegame} → 65`,
         badgeType: "bad",
-        proof: `Your ACPL jumps 2.5× from Opening (<strong>${sfOv.phase_acpl.opening}</strong>) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), driven by <strong>${sfOv.motifs["Hung Piece / En Prise"] || 0} Hung Pieces</strong> and <strong>${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0} Allowed Forks</strong> across ${sfOv.games_analyzed} analyzed games.`,
+        proof: stockfish.browser_mode ? `The middlegame (moves 11–25) is where most decisive games turn — slow down on your first unforced move each game and scan for loose pieces and forks before committing.` : `Your ACPL jumps 2.5× from Opening (<strong>${sfOv.phase_acpl.opening}</strong>) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), driven by <strong>${sfOv.motifs["Hung Piece / En Prise"] || 0} Hung Pieces</strong> and <strong>${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0} Allowed Forks</strong> across ${sfOv.games_analyzed} analyzed games.`,
         hardRule: "Before clicking any middlegame move, scan 3 things in 3 seconds: (1) checks against your king, (2) undefended pieces your opponent can take, (3) knight/queen fork squares.",
         action: { label: "Practice Hung Pieces →", go: () => { trainerState.fmt = "all"; trainerState.motif = "Hung Piece / En Prise"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
       },
@@ -1067,7 +1087,7 @@
         title: "6. Castle Before Launching Any Middlegame Attack",
         impact: "+5–7% Score",
         badgeType: "warn",
-        proof: `You skip castling in <strong>${rp.castling.none.pct}% of Rapid</strong> (${rp.castling.none.score_rate}% score vs ${rp.castling.kingside.score_rate}% with O-O) and <strong>${bl.castling.none.pct}% of Blitz</strong> (${bl.castling.none.score_rate}% vs ${bl.castling.queenside.score_rate}% with O-O-O), fueling <strong>${sfOv.motifs["King Safety / Check Tactic"] || 0} King Safety blunders</strong>.`,
+        proof: `You skip castling in <strong>${rp.castling.none.pct}% of Rapid</strong> (${rp.castling.none.score_rate}% score vs ${rp.castling.kingside.score_rate}% with O-O) and <strong>${bl.castling.none.pct}% of Blitz</strong> (${bl.castling.none.score_rate}% vs ${bl.castling.queenside.score_rate}% with O-O-O)${stockfish.browser_mode ? "." : `, fueling <strong>${sfOv.motifs["King Safety / Check Tactic"] || 0} King Safety blunders</strong>.`}`,
         hardRule: "Unless queens are already off the board, treat castling by move 10 as mandatory before starting any pawn storm or flank attack.",
         action: { label: "Practice King Safety →", go: () => { trainerState.fmt = "all"; trainerState.motif = "King Safety / Check Tactic"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
       },
@@ -1127,7 +1147,7 @@
         title: "11. Drag Tough Games Past Move 35—Then Convert Cleanly",
         impact: `${longRp.score_rate}% Rapid`,
         badgeType: "good",
-        proof: `Your wins average <strong>${rp.avg_moves.win} moves</strong> vs losses at <strong>${rp.avg_moves.loss} moves</strong>, and games reaching 36+ moves jump to <strong>${longRp.score_rate}% in Rapid</strong> and <strong>${longBl.score_rate}% in Blitz</strong>—yet Stockfish still catches <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong>.`,
+        proof: `Your wins average <strong>${rp.avg_moves.win} moves</strong> vs losses at <strong>${rp.avg_moves.loss} moves</strong>, and games reaching 36+ moves jump to <strong>${longRp.score_rate}% in Rapid</strong> and <strong>${longBl.score_rate}% in Blitz</strong>${stockfish.browser_mode ? "." : `—yet Stockfish still catches <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong>.`}`,
         hardRule: "When under pressure, trade into an endgame instead of gambling on a dubious attack; then prioritize rook activity and passed-pawn races to convert cleanly.",
         action: { label: "Drill Endgame Errors →", go: () => { trainerState.fmt = "all"; trainerState.motif = "Endgame Conversion Error"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
       },
@@ -1139,7 +1159,7 @@
         title: "12. Bullet Discipline: Keep the Queen Home & Cut Flagging",
         impact: `-${bu.time_trouble.timeout_loss_pct}% Timeouts`,
         badgeType: "warn",
-        proof: `In Bullet, you win <strong>${bu.time_trouble.timeout_win_pct}%</strong> of victories on time, but still lose <strong>${bu.time_trouble.timeout_loss_pct}%</strong> on time. Moving your queen in moves 1–6 drops Bullet win rate from ${bu.early_queen.no_win_rate}% to <strong>${bu.early_queen.yes_win_rate}%</strong> (middlegame ACPL ${sfU.phase_acpl.middlegame}).`,
+        proof: `In Bullet, you win <strong>${bu.time_trouble.timeout_win_pct}%</strong> of victories on time, but still lose <strong>${bu.time_trouble.timeout_loss_pct}%</strong> on time. Moving your queen in moves 1–6 drops Bullet win rate from ${bu.early_queen.no_win_rate}% to <strong>${bu.early_queen.yes_win_rate}%</strong>${stockfish.browser_mode ? "." : ` (middlegame ACPL ${sfU.phase_acpl.middlegame}).`}`,
         hardRule: "In Bullet, avoid early queen sorties (moves 1–6), pre-move obvious recaptures and castling, and simplify immediately whenever you're up material + clock.",
         action: { label: "Drill Bullet Blunders →", go: () => { trainerState.fmt = "bullet"; trainerState.motif = "all"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
       },
@@ -1161,7 +1181,7 @@
         <div>
           <h1 class="page-title">🧭 Coach's Personal Playbook</h1>
           <p class="page-subtitle">
-            <strong>${allRules.length} concrete, data-backed rules</strong> mined directly from your ${full.total_standard_3formats.toLocaleString()} Chess.com games &amp; ${stockfish.total_games_analyzed} Stockfish 19 audits. Check off rules as you actively adopt them.
+            <strong>${allRules.length} concrete, data-backed rules</strong> mined directly from your ${full.total_standard_3formats.toLocaleString()} Chess.com games${stockfish.browser_mode ? "" : ` &amp; ${stockfish.total_games_analyzed} Stockfish 19 audits`}. Check off rules as you actively adopt them.
           </p>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
@@ -1169,6 +1189,11 @@
           <button class="btn" id="btn-pb-print">🖨️ Print Playbook</button>
         </div>
       </div>
+
+      ${stockfish.browser_mode ? `
+      <div class="card" style="padding:14px 18px;margin-bottom:18px;border-left:3px solid var(--accent, #7aa2f7)">
+        <strong>Live profile</strong> — these rules are mined from your real games (openings, results, activity, color splits). The tactical-motif and ACPL figures shown in some rules below come from the offline Stockfish 19 audit, which runs only on the default profile, so treat those specific numbers as illustrative.
+      </div>` : ""}
 
       <div class="card" style="padding:14px 18px;margin-bottom:18px">
         <div class="bar-top" style="margin-bottom:6px">
