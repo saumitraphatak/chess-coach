@@ -54,7 +54,10 @@
   // State
   let currentPage = "overview";
   const openingsState = { fmt: "overall", color: "white", mode: "most_played", search: "", sortKey: null, sortDir: -1 };
-  const overviewState = { heatFmt: "overall" };
+  const overviewState = {
+    heatFmt: "overall",
+    welcomeDismissed: (() => { try { return localStorage.getItem("cc_welcome_dismissed") === "1"; } catch (e) { return false; } })(),
+  };
   const theaterState = {
     cat: "all",
     idx: 0,
@@ -360,6 +363,51 @@
   }
 
   /* ==================== 1. OVERVIEW PAGE ==================== */
+  function buildWelcomeBanner() {
+    const uname = full.profile.username || full.username || "saumitraphatak";
+    const isLive = !!stockfish.browser_mode;
+    const tiles = [
+      { page: "openings", icon: "📊", title: "Format & Opening Analytics", desc: "Rating curves, tilt & streak cliffs, time-of-day heatmap, and your best/worst White & Black openings." },
+      { page: "playbook", icon: "🧭", title: "Coach's Playbook & Blunder Lab", desc: isLive ? "12 personalized coaching rules mined straight from your game archive." : "12 data-backed rules + 150 interactive Stockfish 19 blunder puzzles from real games." },
+      { page: "ghost", icon: "👻", title: "Play Your Ghost & Bot Arena", desc: "Play era-specific bots built from real opening repertoires, or pit bots in a round-robin arena." },
+      { page: "theater", icon: "🎬", title: "Game Theater & Find Brilliance", desc: "Auto-replaying Hall of Fame upsets & masterpieces, plus interactive winning-shot puzzles." },
+      { page: "dna", icon: "🧬", title: "Chess DNA & 8×8 Heatmaps", desc: "6-axis playing-style radar across years + square-by-square checkmate & capture maps." },
+      { page: "wrapped", icon: "⚔️", title: "Rivals & Career Wrapped", desc: "Your biggest nemeses, highest rating scalps, and Spotify-style year-by-year highlights." },
+    ];
+    return `
+      <div class="welcome-banner" id="welcome-banner">
+        <div class="welcome-head">
+          <div>
+            <div class="welcome-eyebrow">👋 First Time Here? Quick Site Guide</div>
+            <h2 class="welcome-title">${isLive ? `Exploring @${esc(uname)}'s Live Chess Coach` : "Your All-in-One Chess.com Analytics &amp; Training Studio"}</h2>
+            <p class="welcome-sub">
+              ${isLive
+                ? `All 15 pages below are now tailored to <strong>@${esc(uname)}</strong> — computed 100% in your browser from Chess.com's public API. Use <strong>🔗 Share</strong> above to copy a direct link to your stats.`
+                : `You're viewing <strong>@saumitraphatak</strong>'s full 12,844-game archive + Stockfish 19 audit as a live showcase. Want to see <strong>your own</strong> games? Type any Chess.com username in the top bar — everything runs privately in your browser with zero sign-up.`}
+            </p>
+          </div>
+          <button class="btn tiny" id="welcome-close-x" title="Hide guide (reopen anytime via ❓ Tour above)">✕ Hide</button>
+        </div>
+        <div class="welcome-grid">
+          ${tiles.map((t) => `
+            <button class="welcome-tile" data-jump="${t.page}">
+              <div class="welcome-tile-head">
+                <span>${t.icon} ${t.title}</span>
+                <span class="welcome-tile-arrow">→</span>
+              </div>
+              <div class="welcome-tile-desc">${t.desc}</div>
+            </button>
+          `).join("")}
+        </div>
+        <div class="welcome-actions">
+          ${!isLive ? `<button class="btn primary" id="welcome-try-user">🔍 Analyze My Chess.com Username</button>` : `<button class="btn" id="welcome-try-user">🔄 Try Another Username</button>`}
+          <button class="btn" id="welcome-dismiss">Got it, hide guide</button>
+          <span class="welcome-tip">Tip: click <strong>❓ Tour</strong> in the top bar anytime to reopen this guide.</span>
+        </div>
+      </div>
+    `;
+  }
+
   function renderOverview() {
     const ov = full.formats.overall;
     const rp = full.formats.rapid;
@@ -368,6 +416,7 @@
     const sfOv = stockfish.formats.overall;
     const sfR = stockfish.formats.rapid;
     const sfB = stockfish.formats.blitz;
+    const isLive = !!stockfish.browser_mode;
 
     const topMotifs = Object.entries(sfOv.motifs).slice(0, 6);
     const maxMotif = Math.max(...topMotifs.map((m) => m[1]), 1);
@@ -381,7 +430,7 @@
     };
     const umFind = (fmt, key, move) => (full.formats[fmt].usual_moves[key] || []).find((m) => m.move === move) || null;
     const tilt = (fmt, sub) => { const t = full.formats[fmt].tilt.find((x) => x.state.toLowerCase().includes(sub.toLowerCase())); return t ? t.score_rate : null; };
-    const leak = (label, obj) => obj ? `<strong>${label}</strong> (${obj.score_rate}% in ${obj.games} games)` : `<strong>${label}</strong>`;
+    const leak = (label, obj) => obj ? `<strong>${esc(label)}</strong> (${obj.score_rate}% in ${obj.games} games)` : `<strong>${esc(label)}</strong>`;
 
     const c4ov = umFind("overall", "white_first", "c4");
     const c4rp = umFind("rapid", "white_first", "c4");
@@ -390,8 +439,15 @@
     const benoniOv = umFind("overall", "black_vs_d4", "c5");
     const kingsEnglish = opFind("rapid", "white", "kings english");
     const fourKnights = opFind("rapid", "white", "four knights quiet");
-    const longRp = rp.length_buckets[LONG], longBl = bl.length_buckets[LONG], longOv = ov.length_buckets[LONG];
-    const tiltFresh = tilt("rapid", "fresh"), tilt2w = tilt("rapid", "2+ wins"), tilt2l = tilt("rapid", "after 2 losses"), tilt3l = tilt("rapid", "3+ losses");
+    const longRp = rp.length_buckets[LONG] || { score_rate: 0, games: 0 };
+    const longBl = bl.length_buckets[LONG] || { score_rate: 0, games: 0 };
+    const longOv = ov.length_buckets[LONG] || { score_rate: 0, games: 0 };
+    const medOv = ov.length_buckets["Medium (20-35 moves)"] || { score_rate: 0 };
+
+    // Pick the best format for tilt stats in live mode (Rapid if >= 20 games, else highest-volume format)
+    const tiltFmt = (!isLive || rp.games >= 20) ? "rapid" : (bl.games >= bu.games ? "blitz" : "bullet");
+    const tiltFmtLabel = tiltFmt[0].toUpperCase() + tiltFmt.slice(1);
+    const tiltFresh = tilt(tiltFmt, "fresh"), tilt2w = tilt(tiltFmt, "2+ wins"), tilt2l = tilt(tiltFmt, "after 2 losses"), tilt3l = tilt(tiltFmt, "3+ losses");
     const tiltDrop = (tiltFresh != null && tilt3l != null) ? (tiltFresh - tilt3l).toFixed(1) : "—";
 
     // weakness #4 live leaks
@@ -399,12 +455,30 @@
     const d4d5rp = umFind("rapid", "black_vs_d4", "d5");
     const smithMorra = opFind("blitz", "black", "smith morra gambit accepted");
 
+    // Dynamic visitor-specific helpers for live browser mode
+    const topWhiteFirst = (ov.usual_moves.white_first || [])[0] || null;
+    const bestWhiteOp = (ov.openings.white.best || [])[0] || null;
+    const bestBlackOp = (ov.openings.black.best || [])[0] || null;
+    const worstWhiteOp = (ov.openings.white.worst || [])[0] || null;
+    const worstBlackOp = (ov.openings.black.worst || [])[0] || null;
+    const bestCastle = ov.castling.queenside.score_rate >= ov.castling.kingside.score_rate
+      ? { label: "Queenside (O-O-O)", rate: ov.castling.queenside.score_rate, otherLabel: "kingside", otherRate: ov.castling.kingside.score_rate }
+      : { label: "Kingside (O-O)", rate: ov.castling.kingside.score_rate, otherLabel: "queenside", otherRate: ov.castling.queenside.score_rate };
+    const targetParts = [];
+    if (rp.current_rating) targetParts.push(`${Math.ceil((rp.current_rating + 100) / 50) * 50} Rapid`);
+    if (bl.current_rating) targetParts.push(`${Math.ceil((bl.current_rating + 100) / 50) * 50} Blitz`);
+    const roadTitle = isLive
+      ? `🗓️ Personalized 4-Week Road to ${targetParts.length ? targetParts.join(" / ") : "+100 Elo"}`
+      : "🗓️ Personalized 4-Week Road to 2050+ Rapid / 2000 Blitz";
+
     root.innerHTML = `
+      ${!overviewState.welcomeDismissed ? buildWelcomeBanner() : ""}
+
       <div class="page-header">
         <div>
           <h1 class="page-title">Coach's Executive Report</h1>
           <p class="page-subtitle">
-            Full analysis of <strong>${ov.games.toLocaleString()}</strong> standard Chess.com games for <strong>@${esc(full.profile.username)}</strong> across Rapid, Blitz &amp; Bullet${stockfish.browser_mode ? " (computed live in your browser)" : ` + Stockfish 19 deep tactical audit on ${stockfish.total_games_analyzed} recent games`}.
+            Full analysis of <strong>${ov.games.toLocaleString()}</strong> standard Chess.com games for <strong>@${esc(full.profile.username)}</strong> across Rapid, Blitz &amp; Bullet${isLive ? " (computed live in your browser)" : ` + Stockfish 19 deep tactical audit on ${stockfish.total_games_analyzed} recent games`}.
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -429,8 +503,8 @@
                 <span class="tag info">${f.games.toLocaleString()} games</span>
               </div>
               <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px">
-                <span style="font-size:32px;font-weight:800;letter-spacing:-0.02em">${f.current_rating}</span>
-                <span style="font-size:13px;color:var(--amber);font-weight:600">Peak ${f.peak_rating}</span>
+                <span style="font-size:32px;font-weight:800;letter-spacing:-0.02em">${f.current_rating || "—"}</span>
+                <span style="font-size:13px;color:var(--amber);font-weight:600">Peak ${f.peak_rating || "—"}</span>
               </div>
               <div class="wdl-bar" style="margin-bottom:8px">
                 <div class="wdl-w" style="width:${f.win_rate}%"></div>
@@ -439,7 +513,7 @@
               </div>
               <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted)">
                 <span>W ${f.win_rate}% • D ${f.draw_rate}% • L ${f.loss_rate}%</span>
-                <span>ACPL ${s.acpl}</span>
+                <span>${isLive ? `Score ${f.score_rate}%` : `ACPL ${s.acpl}`}</span>
               </div>
             </div>
           `;
@@ -453,14 +527,41 @@
             <span class="tag good">Keep Leveraging</span>
           </div>
           <div class="insight-list">
-            ${stockfish.browser_mode ? `
+            ${isLive ? `
             <div class="insight-item">
               <div class="insight-title">
                 <span>1. Best Where It Counts</span>
                 <span class="tag good">${ov.color_stats.white.score_rate >= ov.color_stats.black.score_rate ? "White " + ov.color_stats.white.score_rate + "%" : "Black " + ov.color_stats.black.score_rate + "%"}</span>
               </div>
               <div class="insight-body">
-                You score <strong>${ov.color_stats.white.score_rate}%</strong> with White and <strong>${ov.color_stats.black.score_rate}%</strong> with Black. (Deep Stockfish metrics like ACPL and tactical motifs aren't computed for live profiles — but openings, activity, rivals, DNA, mate puzzles and ghost bots below are all live from your games.)
+                You score <strong>${ov.color_stats.white.score_rate}%</strong> with White and <strong>${ov.color_stats.black.score_rate}%</strong> with Black across ${ov.games.toLocaleString()} loaded games.
+              </div>
+            </div>
+            <div class="insight-item">
+              <div class="insight-title">
+                <span>2. Long-Game &amp; Endgame Performance</span>
+                <span class="tag good">${longOv.score_rate}% Overall</span>
+              </div>
+              <div class="insight-body">
+                In games reaching 36+ moves, you score <strong>${longOv.score_rate}% overall</strong>${rp.games >= 10 ? ` (${longRp.score_rate}% in Rapid)` : ""}${bl.games >= 10 ? ` (${longBl.score_rate}% in Blitz)` : ""} compared to <strong>${medOv.score_rate}%</strong> in 20–35 move games.
+              </div>
+            </div>
+            <div class="insight-item">
+              <div class="insight-title">
+                <span>3. Top White Weapon${topWhiteFirst ? `: 1. ${esc(topWhiteFirst.move)}` : ""}</span>
+                <span class="tag good">${bestWhiteOp ? bestWhiteOp.score_rate + "%" : (topWhiteFirst ? topWhiteFirst.score_rate + "%" : "—")}</span>
+              </div>
+              <div class="insight-body">
+                ${topWhiteFirst ? `Your most frequent opener is <strong>1. ${esc(topWhiteFirst.move)}</strong> (${topWhiteFirst.games.toLocaleString()} games, <strong>${topWhiteFirst.score_rate}%</strong>). ` : ""}${bestWhiteOp ? `Your highest-scoring White line is <strong>${esc(bestWhiteOp.name)}</strong> at <strong>${bestWhiteOp.score_rate}%</strong> across ${bestWhiteOp.games} games.` : "Explore your full White repertoire in Openings &amp; Moves."}
+              </div>
+            </div>
+            <div class="insight-item">
+              <div class="insight-title">
+                <span>4. Castling Edge &amp; Top Black Weapon</span>
+                <span class="tag good">${bestCastle.rate}% ${bestCastle.label.split(" ")[0]}</span>
+              </div>
+              <div class="insight-body">
+                You score <strong>${bestCastle.rate}%</strong> when castling ${bestCastle.label.toLowerCase()} (vs ${bestCastle.otherRate}% ${bestCastle.otherLabel}).${bestBlackOp ? ` As Black, your best-scoring defense is <strong>${esc(bestBlackOp.name)}</strong> (<strong>${bestBlackOp.score_rate}%</strong> in ${bestBlackOp.games} games).` : ""}
               </div>
             </div>` : `
             <div class="insight-item">
@@ -471,14 +572,14 @@
               <div class="insight-body">
                 Stockfish 19 measures only <strong>${sfOv.phase_acpl.opening} ACPL</strong> and a <strong>${sfOv.phase_blunder_rate.opening}%</strong> blunder rate in your first 10 moves (${sfR.phase_acpl.opening} in Rapid, ${sfB.phase_acpl.opening} in Blitz). You consistently exit the opening with playable or better positions.
               </div>
-            </div>`}
+            </div>
             <div class="insight-item">
               <div class="insight-title">
                 <span>2. Dominant Long-Game &amp; Endgame Grinder</span>
                 <span class="tag good">${longRp.score_rate}% Rapid Score</span>
               </div>
               <div class="insight-body">
-                When games reach 36+ moves, your score jumps to <strong>${longRp.score_rate}% in Rapid</strong>, <strong>${longBl.score_rate}% in Blitz</strong>, and <strong>${longOv.score_rate}% overall</strong>—far higher than your sub-35 move games (${ov.length_buckets["Medium (20-35 moves)"].score_rate}%).
+                When games reach 36+ moves, your score jumps to <strong>${longRp.score_rate}% in Rapid</strong>, <strong>${longBl.score_rate}% in Blitz</strong>, and <strong>${longOv.score_rate}% overall</strong>—far higher than your sub-35 move games (${medOv.score_rate}%).
               </div>
             </div>
             <div class="insight-item">
@@ -498,7 +599,7 @@
               <div class="insight-body">
                 You score <strong>${ov.castling.queenside.score_rate}%</strong> when castling queenside (vs ${ov.castling.kingside.score_rate}% kingside). As Black against 1. d4, <strong>1...c5</strong> scores <strong>${benoniRp ? benoniRp.score_rate : "—"}% in Rapid</strong> and ${benoniOv ? benoniOv.score_rate : "—"}% overall.
               </div>
-            </div>
+            </div>`}
           </div>
         </div>
 
@@ -508,14 +609,14 @@
             <span class="tag bad">Fix First for +100 Elo</span>
           </div>
           <div class="insight-list">
-            ${stockfish.browser_mode ? `
+            ${isLive ? `
             <div class="insight-item weakness">
               <div class="insight-title">
                 <span>1. Your Toughest Format</span>
-                <span class="tag bad">${(() => { const a = [["Rapid", rp], ["Blitz", bl], ["Bullet", bu]].filter((x) => x[1] && x[1].games > 20); if (!a.length) return "—"; const w = a.sort((p, q) => p[1].score_rate - q[1].score_rate)[0]; return w[0] + " " + w[1].score_rate + "%"; })()}</span>
+                <span class="tag bad">${(() => { const a = [["Rapid", rp], ["Blitz", bl], ["Bullet", bu]].filter((x) => x[1] && x[1].games > 10); if (!a.length) return "—"; const w = a.sort((p, q) => p[1].score_rate - q[1].score_rate)[0]; return w[0] + " " + w[1].score_rate + "%"; })()}</span>
               </div>
               <div class="insight-body">
-                Your score by format: Rapid <strong>${rp.score_rate}%</strong>, Blitz <strong>${bl.score_rate}%</strong>, Bullet <strong>${bu.score_rate}%</strong>. Put practice where it's lowest. (Tactical-motif and ACPL breakdowns need the offline Stockfish audit, available on the default profile.)
+                Your score by format: Rapid <strong>${rp.games ? rp.score_rate + "%" : "—"}</strong>, Blitz <strong>${bl.games ? bl.score_rate + "%" : "—"}</strong>, Bullet <strong>${bu.games ? bu.score_rate + "%" : "—"}</strong>. Focus training where your win rate is lowest.
               </div>
             </div>` : `
             <div class="insight-item weakness">
@@ -529,11 +630,11 @@
             </div>`}
             <div class="insight-item weakness">
               <div class="insight-title">
-                <span>2. Severe Tilt Drop After 2+ Losses</span>
-                <span class="tag bad">-${tiltDrop}% in Rapid</span>
+                <span>2. Tilt Drop After Consecutive Losses</span>
+                <span class="tag bad">${tiltDrop !== "—" ? `-${tiltDrop}%` : "Watch Streaks"} in ${tiltFmtLabel}</span>
               </div>
               <div class="insight-body">
-                In Rapid, you score <strong>${tiltFresh}%</strong> in a fresh session and <strong>${tilt2w}%</strong> after 2+ wins, but crash to <strong>${tilt2l}% after 2 losses</strong> and <strong>${tilt3l}% after 3+ losses</strong>. Stopping after 2 consecutive losses is the single easiest Elo gain in your profile.
+                In ${tiltFmtLabel}, you score <strong>${tiltFresh ?? "—"}%</strong> in a fresh session${tilt2w != null ? ` and <strong>${tilt2w}%</strong> after 2+ wins` : ""}, ${tilt2l != null ? `dropping to <strong>${tilt2l}% after 2 losses</strong>` : ""}${tilt3l != null ? ` and <strong>${tilt3l}% after 3+ losses</strong>` : ""}. Stopping after 2 consecutive losses is one of the easiest Elo gains.
               </div>
             </div>
             <div class="insight-item weakness">
@@ -542,9 +643,19 @@
                 <span class="tag bad">${ov.castling.none.score_rate}% Score</span>
               </div>
               <div class="insight-body">
-                Across ${ov.castling.none.games.toLocaleString()} games where you didn't castle, your score drops to <strong>${ov.castling.none.score_rate}%</strong> (and <strong>${bl.castling.none.score_rate}% in Blitz</strong>). Prioritizing king safety before launching middlegame attacks directly cuts down your King Safety &amp; Allowed Checkmate blunders.
+                Across ${ov.castling.none.games.toLocaleString()} games where you didn't castle, your score is <strong>${ov.castling.none.score_rate}%</strong>${bl.games >= 20 ? ` (and <strong>${bl.castling.none.score_rate}% in Blitz</strong>)` : ""}. Prioritizing king safety before launching middlegame attacks prevents quick tactical collapses.
               </div>
             </div>
+            ${isLive ? `
+            <div class="insight-item weakness">
+              <div class="insight-title">
+                <span>4. Top Opening Leaks &amp; Clock Losses</span>
+                <span class="tag warn">Actionable Fixes</span>
+              </div>
+              <div class="insight-body">
+                Patch your lowest-scoring frequent openings: ${worstWhiteOp ? leak(worstWhiteOp.name + " (White)", worstWhiteOp) : "check White leaks in Openings"}${worstBlackOp ? `, ${leak(worstBlackOp.name + " (Black)", worstBlackOp)}` : ""}${bu.games >= 10 ? `, and <strong>Bullet flagging</strong> (${bu.time_trouble.timeout_loss_pct}% of Bullet losses are on time)` : ""}.
+              </div>
+            </div>` : `
             <div class="insight-item weakness">
               <div class="insight-title">
                 <span>4. Specific Opening Leaks &amp; Bullet Timeouts</span>
@@ -553,7 +664,7 @@
               <div class="insight-body">
                 Patch these high-frequency leaks: ${leak("1. c4 vs the Agincourt Defense", agincourt)}, ${leak("1. d4 d5 as Black in Rapid", d4d5rp)}, ${leak("Smith-Morra Gambit Accepted in Blitz", smithMorra)}, and <strong>Bullet flagging</strong> (${bu.time_trouble.timeout_loss_pct}% of Bullet losses are on time).
               </div>
-            </div>
+            </div>`}
           </div>
         </div>
       </div>
@@ -576,13 +687,14 @@
               </thead>
               <tbody>
                 <tr><td>Total Games</td><td>${rp.games.toLocaleString()}</td><td>${bl.games.toLocaleString()}</td><td>${bu.games.toLocaleString()}</td></tr>
-                <tr><td>Current / Peak Rating</td><td><strong>${rp.current_rating}</strong> / ${rp.peak_rating}</td><td><strong>${bl.current_rating}</strong> / ${bl.peak_rating}</td><td><strong>${bu.current_rating}</strong> / ${bu.peak_rating}</td></tr>
-                <tr><td>Score Rate (W + ½D)</td><td><span class="tag ${scoreClass(rp.score_rate)}">${rp.score_rate}%</span></td><td><span class="tag ${scoreClass(bl.score_rate)}">${bl.score_rate}%</span></td><td><span class="tag ${scoreClass(bu.score_rate)}">${bu.score_rate}%</span></td></tr>
-                <tr><td>White / Black Score</td><td>${rp.color_stats.white.score_rate}% / ${rp.color_stats.black.score_rate}%</td><td>${bl.color_stats.white.score_rate}% / ${bl.color_stats.black.score_rate}%</td><td>${bu.color_stats.white.score_rate}% / ${bu.color_stats.black.score_rate}%</td></tr>
-                <tr><td>Chess.com Avg Accuracy</td><td>${rp.accuracy.avg ?? "—"}%</td><td>${bl.accuracy.avg ?? "—"}%</td><td>${bu.accuracy.avg ?? "—"}%</td></tr>
+                <tr><td>Current / Peak Rating</td><td><strong>${rp.current_rating || "—"}</strong> / ${rp.peak_rating || "—"}</td><td><strong>${bl.current_rating || "—"}</strong> / ${bl.peak_rating || "—"}</td><td><strong>${bu.current_rating || "—"}</strong> / ${bu.peak_rating || "—"}</td></tr>
+                <tr><td>Score Rate (W + ½D)</td><td><span class="tag ${scoreClass(rp.score_rate)}">${rp.games ? rp.score_rate + "%" : "—"}</span></td><td><span class="tag ${scoreClass(bl.score_rate)}">${bl.games ? bl.score_rate + "%" : "—"}</span></td><td><span class="tag ${scoreClass(bu.score_rate)}">${bu.games ? bu.score_rate + "%" : "—"}</span></td></tr>
+                <tr><td>White / Black Score</td><td>${rp.games ? `${rp.color_stats.white.score_rate}% / ${rp.color_stats.black.score_rate}%` : "—"}</td><td>${bl.games ? `${bl.color_stats.white.score_rate}% / ${bl.color_stats.black.score_rate}%` : "—"}</td><td>${bu.games ? `${bu.color_stats.white.score_rate}% / ${bu.color_stats.black.score_rate}%` : "—"}</td></tr>
+                <tr><td>Chess.com Avg Accuracy</td><td>${rp.accuracy.avg != null ? rp.accuracy.avg + "%" : "—"}</td><td>${bl.accuracy.avg != null ? bl.accuracy.avg + "%" : "—"}</td><td>${bu.accuracy.avg != null ? bu.accuracy.avg + "%" : "—"}</td></tr>
+                ${isLive ? "" : `
                 <tr><td>Stockfish 19 ACPL</td><td>${stockfish.formats.rapid.acpl}</td><td>${stockfish.formats.blitz.acpl}</td><td>${stockfish.formats.bullet.acpl}</td></tr>
-                <tr><td>Blunders / Game (SF19)</td><td>${stockfish.formats.rapid.blunders_per_game}</td><td>${stockfish.formats.blitz.blunders_per_game}</td><td>${stockfish.formats.bullet.blunders_per_game}</td></tr>
-                <tr><td>Timeout % of Losses</td><td>${rp.time_trouble.timeout_loss_pct}%</td><td>${bl.time_trouble.timeout_loss_pct}%</td><td><span class="tag bad">${bu.time_trouble.timeout_loss_pct}%</span></td></tr>
+                <tr><td>Blunders / Game (SF19)</td><td>${stockfish.formats.rapid.blunders_per_game}</td><td>${stockfish.formats.blitz.blunders_per_game}</td><td>${stockfish.formats.bullet.blunders_per_game}</td></tr>`}
+                <tr><td>Timeout % of Losses</td><td>${rp.games ? rp.time_trouble.timeout_loss_pct + "%" : "—"}</td><td>${bl.games ? bl.time_trouble.timeout_loss_pct + "%" : "—"}</td><td><span class="tag ${bu.time_trouble.timeout_loss_pct > 12 ? "bad" : "info"}">${bu.games ? bu.time_trouble.timeout_loss_pct + "%" : "—"}</span></td></tr>
               </tbody>
             </table>
           </div>
@@ -590,10 +702,10 @@
 
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">${stockfish.browser_mode ? "✨ Interactive Puzzles &amp; Engine Audit" : "Stockfish 19 Mistake Motifs"}</h2>
-            <button class="btn primary" id="btn-go-trainer">${stockfish.browser_mode ? "Try Your Brilliance Shots →" : `Practice ${stockfish.puzzles.length} Puzzles →`}</button>
+            <h2 class="card-title">${isLive ? "✨ Interactive Puzzles &amp; Engine Audit" : "Stockfish 19 Mistake Motifs"}</h2>
+            <button class="btn primary" id="btn-go-trainer">${isLive ? "Try Your Brilliance Shots →" : `Practice ${stockfish.puzzles.length} Puzzles →`}</button>
           </div>
-          ${stockfish.browser_mode ? `
+          ${isLive ? `
             <div class="feedback-box info" style="margin-bottom:10px">
               <strong>Live Browser Mode:</strong> All archive stats, openings, tilt curves, activity heatmaps, Rivals, Chess DNA, Career Wrapped, and Ghost Bots are computed live in your browser.<br/>
               Deep Stockfish 19 blunder motifs run locally via Python — in the meantime, test yourself on your own checkmate finishes in <strong>✨ Find Brilliance</strong>!
@@ -621,7 +733,7 @@
 
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">🗓️ Personalized 4-Week Road to 2050+ Rapid / 2000 Blitz</h2>
+          <h2 class="card-title">${roadTitle}</h2>
           <div style="display:flex;gap:8px;align-items:center">
             <span class="tag info">Built from your data</span>
             <button class="btn primary" id="btn-go-playbook">Open Full 12-Rule Playbook →</button>
@@ -630,19 +742,21 @@
         <div class="grid-2">
           <div class="insight-item action">
             <div class="insight-title"><span>Week 1: The "Blunder-Check" Middlegame Habit</span><span class="tag warn">Moves 11–25</span></div>
-            <div class="insight-body">Before every middlegame move, run a 3-second checklist: <em>Checks, Captures, Undefended Pieces</em>. ${stockfish.browser_mode ? "Then sharpen finishing with your <strong>Find Your Brilliance</strong> mate puzzles." : "Do 15 puzzles/day in the <strong>Tactics &amp; Blunder Lab</strong> filtered to <em>Hung Piece</em> and <em>Allowed Fork</em>."}</div>
+            <div class="insight-body">Before every middlegame move, run a 3-second checklist: <em>Checks, Captures, Undefended Pieces</em>. ${isLive ? "Then sharpen finishing with your <strong>Find Your Brilliance</strong> mate puzzles." : "Do 15 puzzles/day in the <strong>Tactics &amp; Blunder Lab</strong> filtered to <em>Hung Piece</em> and <em>Allowed Fork</em>."}</div>
           </div>
           <div class="insight-item action">
             <div class="insight-title"><span>Week 2: Enforce the 2-Loss Tilt Stop Rule</span><span class="tag warn">+60–80 Elo</span></div>
-            <div class="insight-body">Your data proves your win rate collapses after 2 straight losses (${tiltFresh}% → ${tilt3l}% in Rapid). Hard rule: after 2 consecutive losses, stop rated games and review the 2 losses or do 5 puzzles instead.</div>
+            <div class="insight-body">Your data tracks how streaks affect you (${tiltFresh ?? "—"}% fresh → ${tilt3l ?? "—"}% after 3+ losses in ${tiltFmtLabel}). Hard rule: after 2 consecutive losses, stop rated games and review the 2 losses or solve 5 puzzles instead.</div>
           </div>
           <div class="insight-item action">
-            <div class="insight-title"><span>Week 3: Patch Your 3 Biggest Opening Leaks</span><span class="tag warn">Repertoire</span></div>
-            <div class="insight-body">1) Learn a clean setup vs <strong>the Agincourt (1. c4 e6)</strong>; 2) Against <strong>the Smith-Morra (1. e4 c5 2. d4 cxd4 3. c3)</strong>, switch to the solid <strong>3...Nf6</strong> declined line instead of accepting; 3) Lean into <strong>1...c5 / 1...Nf6</strong> vs 1. d4 in Rapid or tighten your 1...d5 QGD lines.</div>
+            <div class="insight-title"><span>Week 3: Patch Your Biggest Opening Leaks</span><span class="tag warn">Repertoire</span></div>
+            <div class="insight-body">${isLive
+              ? `1) Fix your toughest White line${worstWhiteOp ? `: <strong>${esc(worstWhiteOp.name)}</strong> (${worstWhiteOp.score_rate}%)` : ""}; 2) Patch your toughest Black line${worstBlackOp ? `: <strong>${esc(worstBlackOp.name)}</strong> (${worstBlackOp.score_rate}%)` : ""}; 3) Lean harder into your highest-scoring openings in <strong>Openings &amp; Moves</strong>.`
+              : `1) Learn a clean setup vs <strong>the Agincourt (1. c4 e6)</strong>; 2) Against <strong>the Smith-Morra (1. e4 c5 2. d4 cxd4 3. c3)</strong>, switch to the solid <strong>3...Nf6</strong> declined line instead of accepting; 3) Lean into <strong>1...c5 / 1...Nf6</strong> vs 1. d4 in Rapid or tighten your 1...d5 QGD lines.`}</div>
           </div>
           <div class="insight-item action">
-            <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">${longRp.score_rate}% long games</span></div>
-            <div class="insight-body">You already outlast opponents into 36+ move endgames (${longRp.score_rate}% Rapid score!)${stockfish.browser_mode ? "" : `, yet Stockfish flags <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong> (${sfR.phase_acpl.endgame} ACPL in Rapid endgames)`}. Drill rook-endgame activity and passed-pawn calculation to convert even more winning positions cleanly.</div>
+            <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">${(rp.games >= 10 ? longRp.score_rate : longOv.score_rate)}% long games</span></div>
+            <div class="insight-body">In 36+ move endgames you score <strong>${(rp.games >= 10 ? longRp.score_rate : longOv.score_rate)}%</strong>${isLive ? "" : `, yet Stockfish flags <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong> (${sfR.phase_acpl.endgame} ACPL in Rapid endgames)`}. Drill rook-endgame activity and passed-pawn calculation to convert winning positions cleanly.</div>
           </div>
         </div>
       </div>
@@ -650,10 +764,34 @@
       ${activity ? buildHeatmapCard(overviewState.heatFmt) : ""}
     `;
 
+    const dismissWelcome = () => {
+      overviewState.welcomeDismissed = true;
+      try { localStorage.setItem("cc_welcome_dismissed", "1"); } catch (e) { /* ignore */ }
+      const wb = document.getElementById("welcome-banner");
+      if (wb) wb.remove();
+    };
+    const wbClose = document.getElementById("welcome-close-x");
+    if (wbClose) wbClose.addEventListener("click", dismissWelcome);
+    const wbDismiss = document.getElementById("welcome-dismiss");
+    if (wbDismiss) wbDismiss.addEventListener("click", dismissWelcome);
+    const wbTry = document.getElementById("welcome-try-user");
+    if (wbTry) {
+      wbTry.addEventListener("click", () => {
+        const inp = document.getElementById("ps-username");
+        if (inp) {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          inp.focus();
+          inp.select();
+          inp.classList.add("pulse");
+          setTimeout(() => inp.classList.remove("pulse"), 1800);
+        }
+      });
+    }
+
     root.querySelectorAll("[data-jump]").forEach((el) => {
       el.addEventListener("click", () => navigate(el.dataset.jump));
     });
-    document.getElementById("btn-go-trainer").addEventListener("click", () => navigate(stockfish.browser_mode ? "brilliance" : "trainer"));
+    document.getElementById("btn-go-trainer").addEventListener("click", () => navigate(isLive ? "brilliance" : "trainer"));
     const pbBtn = document.getElementById("btn-go-playbook");
     if (pbBtn) pbBtn.addEventListener("click", () => navigate("playbook"));
     const printBtn = document.getElementById("btn-print");
@@ -1015,8 +1153,17 @@
     const slavBl = findLine(bl, "black_lines", "1. d4 d5 2. c4 c6");
     const agincourt = findOp(ov, "white", "agincourt");
     const morraBl = findOp(bl, "black", "smith morra gambit accepted");
-    const longRp = rp.length_buckets["Long / Endgame (36+ moves)"];
-    const longBl = bl.length_buckets["Long / Endgame (36+ moves)"];
+    const longRp = rp.length_buckets["Long / Endgame (36+ moves)"] || { score_rate: 0 };
+    const longBl = bl.length_buckets["Long / Endgame (36+ moves)"] || { score_rate: 0 };
+    const isLive = !!stockfish.browser_mode;
+    const liveBestW = (ov.openings.white.best || [])[0] || null;
+    const liveWorstW = (ov.openings.white.worst || [])[0] || null;
+    const liveBestB = (ov.openings.black.best || [])[0] || null;
+    const liveWorstB = (ov.openings.black.worst || [])[0] || null;
+    const liveTopW1 = (ov.usual_moves.white_first || [])[0] || null;
+    const puzzleAction = (label, setupFn) => isLive
+      ? { label: "Try Brilliance Shots →", go: () => navigate("brilliance") }
+      : { label, go: setupFn };
 
     return [
       {
@@ -1027,7 +1174,7 @@
         title: "1. Turn On Zen Mode vs. Higher-Rated Opponents",
         impact: "+70–100 Elo",
         badgeType: "bad",
-        proof: `Against opponents rated just +26 to +100 Elo higher, your score collapses to <strong>${hiRp.score_rate}% in Rapid</strong> (${hiRp.games} games) and <strong>${hiBl.score_rate}% in Blitz</strong> (${hiBl.games} games)—far below Elo expectation (~40%), even though you crush slightly lower players at ${loRp.score_rate}%.`,
+        proof: `Against opponents rated just +26 to +100 Elo higher, your score is <strong>${hiRp.score_rate}% in Rapid</strong> (${hiRp.games} games) and <strong>${hiBl.score_rate}% in Blitz</strong> (${hiBl.games} games)—compared to ${loRp.score_rate}% vs slightly lower-rated players.`,
         hardRule: "Hide opponent ratings (Zen / Focus mode) on Chess.com so you play the board instead of playing passively against a +50 badge.",
         action: null,
       },
@@ -1039,21 +1186,21 @@
         title: "2. Enforce the 2-Loss Tilt Stop Rule",
         impact: "+60–80 Elo",
         badgeType: "warn",
-        proof: `In Rapid, you score <strong>${freshRp.score_rate}%</strong> fresh, but drop to <strong>${twoLRp.score_rate}% after 2 losses</strong> and <strong>${threeLRp.score_rate}% after 3+ losses</strong>. The exact same cliff shows up in Blitz.`,
-        hardRule: "After 2 consecutive losses in any format, stop rated games immediately—review those 2 losses or solve 5 puzzles in the Lab before queuing again.",
-        action: { label: "Open Tactics Lab →", go: () => navigate("trainer") },
+        proof: `In Rapid, you score <strong>${freshRp.score_rate}%</strong> fresh, vs <strong>${twoLRp.score_rate}% after 2 losses</strong> and <strong>${threeLRp.score_rate}% after 3+ losses</strong>. Watch the same streak pattern in Blitz.`,
+        hardRule: "After 2 consecutive losses in any format, stop rated games immediately—review those 2 losses or solve 5 puzzles before queuing again.",
+        action: puzzleAction("Open Tactics Lab →", () => navigate("trainer")),
       },
       {
         id: "rapid-use-clock",
         cat: "tactics",
         catLabel: "Middlegame & Tactics",
         formats: ["rapid"],
-        title: "3. Slow Down in Rapid—You're Playing at Blitz Speed",
+        title: "3. Slow Down in Rapid—Use Your Clock on Critical Moves",
         impact: "+50–70 Elo",
         badgeType: "bad",
-        proof: `Only <strong>${rp.time_trouble.low_time_pct}%</strong> of your ${rp.games.toLocaleString()} Rapid games ever dip under 15 seconds (${rp.time_trouble.timeout_loss_pct}% timeout losses)${stockfish.browser_mode ? "." : `, yet your Rapid middlegame ACPL is <strong>${sfR.phase_acpl.middlegame}</strong>—almost identical to Blitz (${sfB.phase_acpl.middlegame})!`}`,
-        hardRule: "You're leaving minutes on the clock while making Blitz-speed oversights. Between moves 11 and 25 in Rapid, force a 30–60 second think on every tactical turning point.",
-        action: { label: "Drill Rapid Blunders →", go: () => { trainerState.fmt = "rapid"; trainerState.motif = "all"; trainerState.phase = "middlegame"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+        proof: `Only <strong>${rp.time_trouble.low_time_pct}%</strong> of your ${rp.games.toLocaleString()} Rapid games ever dip under 15 seconds (${rp.time_trouble.timeout_loss_pct}% timeout losses)${isLive ? "." : `, yet your Rapid middlegame ACPL is <strong>${sfR.phase_acpl.middlegame}</strong>—almost identical to Blitz (${sfB.phase_acpl.middlegame})!`}`,
+        hardRule: "Don't leave minutes on the clock while making Blitz-speed oversights. Between moves 11 and 25 in Rapid, force a 30–60 second think on every tactical turning point.",
+        action: puzzleAction("Drill Rapid Blunders →", () => { trainerState.fmt = "rapid"; trainerState.motif = "all"; trainerState.phase = "middlegame"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
       {
         id: "middlegame-3sec",
@@ -1061,22 +1208,22 @@
         catLabel: "Middlegame & Tactics",
         formats: ["rapid", "blitz", "bullet"],
         title: "4. Run the 3-Second Blunder Scan (Moves 11–25)",
-        impact: stockfish.browser_mode ? `Fewer middlegame slips` : `ACPL ${sfOv.phase_acpl.middlegame} → 65`,
+        impact: isLive ? `Fewer middlegame slips` : `ACPL ${sfOv.phase_acpl.middlegame} → 65`,
         badgeType: "bad",
-        proof: stockfish.browser_mode ? `The middlegame (moves 11–25) is where most decisive games turn — slow down on your first unforced move each game and scan for loose pieces and forks before committing.` : `Your ACPL jumps 2.5× from Opening (<strong>${sfOv.phase_acpl.opening}</strong>) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), driven by <strong>${sfOv.motifs["Hung Piece / En Prise"] || 0} Hung Pieces</strong> and <strong>${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0} Allowed Forks</strong> across ${sfOv.games_analyzed} analyzed games.`,
+        proof: isLive ? `The middlegame (moves 11–25) is where most decisive games turn — slow down on your first unforced move each game and scan for loose pieces and forks before committing.` : `Your ACPL jumps 2.5× from Opening (<strong>${sfOv.phase_acpl.opening}</strong>) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), driven by <strong>${sfOv.motifs["Hung Piece / En Prise"] || 0} Hung Pieces</strong> and <strong>${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0} Allowed Forks</strong> across ${sfOv.games_analyzed} analyzed games.`,
         hardRule: "Before clicking any middlegame move, scan 3 things in 3 seconds: (1) checks against your king, (2) undefended pieces your opponent can take, (3) knight/queen fork squares.",
-        action: { label: "Practice Hung Pieces →", go: () => { trainerState.fmt = "all"; trainerState.motif = "Hung Piece / En Prise"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+        action: puzzleAction("Practice Hung Pieces →", () => { trainerState.fmt = "all"; trainerState.motif = "Hung Piece / En Prise"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
       {
         id: "time-of-day",
         cat: "mindset",
         catLabel: "Mindset & Habits",
         formats: ["rapid", "blitz"],
-        title: "5. Stop Playing Rated Rapid Before Noon",
+        title: "5. Play Rated Games in Your Peak Time Window",
         impact: "+30–40 Elo",
         badgeType: "warn",
-        proof: `Morning (6am–12pm) is your lowest Rapid window at <strong>${mornRp.score_rate}%</strong> (${mornRp.games} games), while Afternoon/Evening/Late Night hit <strong>53.8%–${lateRp.score_rate}%</strong>. In Blitz, Evening (6pm–11pm) peaks at <strong>${eveBl.score_rate}%</strong>.`,
-        hardRule: "Use mornings strictly for tactics, opening review, or unrated warm-ups. Play rated Rapid in the afternoon/evening and rated Blitz in the evening.",
+        proof: `In Rapid, Morning (6am–12pm) scores <strong>${mornRp.score_rate}%</strong> (${mornRp.games} games) vs Late Night at <strong>${lateRp.score_rate}%</strong>. In Blitz, Evening (6pm–11pm) scores <strong>${eveBl.score_rate}%</strong>. Check the Activity Heatmap on Overview for your exact best hours.`,
+        hardRule: "Use off-peak hours for tactics, opening review, or unrated warm-ups; save rated sessions for your highest-scoring windows.",
         action: null,
       },
       {
@@ -1087,11 +1234,22 @@
         title: "6. Castle Before Launching Any Middlegame Attack",
         impact: "+5–7% Score",
         badgeType: "warn",
-        proof: `You skip castling in <strong>${rp.castling.none.pct}% of Rapid</strong> (${rp.castling.none.score_rate}% score vs ${rp.castling.kingside.score_rate}% with O-O) and <strong>${bl.castling.none.pct}% of Blitz</strong> (${bl.castling.none.score_rate}% vs ${bl.castling.queenside.score_rate}% with O-O-O)${stockfish.browser_mode ? "." : `, fueling <strong>${sfOv.motifs["King Safety / Check Tactic"] || 0} King Safety blunders</strong>.`}`,
+        proof: `You skip castling in <strong>${rp.castling.none.pct}% of Rapid</strong> (${rp.castling.none.score_rate}% score vs ${rp.castling.kingside.score_rate}% with O-O) and <strong>${bl.castling.none.pct}% of Blitz</strong> (${bl.castling.none.score_rate}% vs ${bl.castling.queenside.score_rate}% with O-O-O)${isLive ? "." : `, fueling <strong>${sfOv.motifs["King Safety / Check Tactic"] || 0} King Safety blunders</strong>.`}`,
         hardRule: "Unless queens are already off the board, treat castling by move 10 as mandatory before starting any pawn storm or flank attack.",
-        action: { label: "Practice King Safety →", go: () => { trainerState.fmt = "all"; trainerState.motif = "King Safety / Check Tactic"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+        action: puzzleAction("Practice King Safety →", () => { trainerState.fmt = "all"; trainerState.motif = "King Safety / Check Tactic"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
-      {
+      isLive ? {
+        id: "weaponize-white",
+        cat: "openings",
+        catLabel: "Openings",
+        formats: ["rapid", "blitz"],
+        title: `7. Lean Into Your Best White Weapon${liveBestW ? `: ${liveBestW.name}` : ""}`,
+        impact: liveBestW ? `${liveBestW.score_rate}% Score` : "White Repertoire",
+        badgeType: "good",
+        proof: `${liveTopW1 ? `Your main opener is <strong>1. ${esc(liveTopW1.move)}</strong> (${liveTopW1.games} games, ${liveTopW1.score_rate}%). ` : ""}${liveBestW ? `Your highest-scoring White opening is <strong>${esc(liveBestW.name)}</strong> at <strong>${liveBestW.score_rate}%</strong> across ${liveBestW.games} games.` : "Review your best White lines in Openings &amp; Moves."}`,
+        hardRule: "Steer more of your White games into your top-scoring structures instead of improvising unfamiliar sidelines.",
+        action: { label: "Inspect White Openings →", go: () => { openingsState.fmt = "overall"; openingsState.color = "white"; openingsState.mode = "best"; navigate("openings"); } },
+      } : {
         id: "weaponize-c4",
         cat: "openings",
         catLabel: "Openings",
@@ -1103,7 +1261,18 @@
         hardRule: "Play 1. c4 more often in Rapid—and whenever Black plays 1...e6, transpose with 2. d4 d5 3. Nc3 into your Queen's Gambit Declined, where you score " + (qgdW ? qgdW.score_rate : 63.8) + "%!",
         action: { label: "Inspect White Openings →", go: () => { openingsState.fmt = "rapid"; openingsState.color = "white"; openingsState.mode = "best"; navigate("openings"); } },
       },
-      {
+      isLive ? {
+        id: "fix-white-leak",
+        cat: "openings",
+        catLabel: "Openings",
+        formats: ["rapid", "blitz"],
+        title: `8. Plug Your Biggest White Leak${liveWorstW ? `: ${liveWorstW.name}` : ""}`,
+        impact: liveWorstW ? `${liveWorstW.score_rate}% → 55%+` : "White Leak",
+        badgeType: "bad",
+        proof: liveWorstW ? `As White, <strong>${esc(liveWorstW.name)}</strong> is your biggest leak at just <strong>${liveWorstW.score_rate}%</strong> across ${liveWorstW.games} games.` : "Check your lowest-scoring White lines in Openings &amp; Moves.",
+        hardRule: "Pick one clean 6-move setup against this defense and drill it so you stop dropping the initiative out of the opening.",
+        action: { label: "Open White Leaks →", go: () => { openingsState.fmt = "overall"; openingsState.color = "white"; openingsState.mode = "worst"; navigate("openings"); } },
+      } : {
         id: "fix-nimzo-white",
         cat: "openings",
         catLabel: "Openings",
@@ -1115,7 +1284,18 @@
         hardRule: "Pick one clean anti-Nimzo move order (3. Nf3 to sidestep ...Bb4, or 3. Nc3 Bb4 4. Qc2) and memorize the first 6 moves so you stop drifting into passive middlegames.",
         action: { label: "Open White Leaks →", go: () => { openingsState.fmt = "rapid"; openingsState.color = "white"; openingsState.mode = "worst"; navigate("openings"); } },
       },
-      {
+      isLive ? {
+        id: "weaponize-black",
+        cat: "openings",
+        catLabel: "Openings",
+        formats: ["rapid", "blitz"],
+        title: `9. Trust Your Best Black Defense${liveBestB ? `: ${liveBestB.name}` : ""}`,
+        impact: liveBestB ? `${liveBestB.score_rate}% Score` : "Black Repertoire",
+        badgeType: "good",
+        proof: liveBestB ? `As Black, <strong>${esc(liveBestB.name)}</strong> is your top-scoring defense at <strong>${liveBestB.score_rate}%</strong> across ${liveBestB.games} games.` : "Review your highest-scoring Black defenses in Openings &amp; Moves.",
+        hardRule: "Stick to active defenses where you already understand the middlegame plans and pawn breaks.",
+        action: { label: "Inspect Black Openings →", go: () => { openingsState.fmt = "overall"; openingsState.color = "black"; openingsState.mode = "best"; navigate("openings"); } },
+      } : {
         id: "active-vs-d4",
         cat: "openings",
         catLabel: "Openings",
@@ -1127,7 +1307,18 @@
         hardRule: "Favor active counterplay against 1. d4 (Benoni 1...c5 in Rapid or Slav 2...c6 in Blitz) where your tactical instincts and endgame grinding shine.",
         action: { label: "Inspect Black vs d4 →", go: () => { openingsState.fmt = "rapid"; openingsState.color = "black"; openingsState.mode = "most_played"; navigate("openings"); } },
       },
-      {
+      isLive ? {
+        id: "fix-black-leak",
+        cat: "openings",
+        catLabel: "Openings",
+        formats: ["blitz", "bullet", "rapid"],
+        title: `10. Patch Your Toughest Black Leak${liveWorstB ? `: ${liveWorstB.name}` : ""}`,
+        impact: liveWorstB ? `${liveWorstB.score_rate}% → 50%+` : "Black Leak",
+        badgeType: "bad",
+        proof: liveWorstB ? `As Black, <strong>${esc(liveWorstB.name)}</strong> is your lowest-scoring frequent defense at <strong>${liveWorstB.score_rate}%</strong> across ${liveWorstB.games} games.` : "Review your lowest-scoring Black lines in Openings &amp; Moves.",
+        hardRule: "Prepare one solid, easy-to-play counter against this line so you don't get crushed under clock pressure.",
+        action: { label: "Open Black Leaks →", go: () => { openingsState.fmt = "overall"; openingsState.color = "black"; openingsState.mode = "worst"; navigate("openings"); } },
+      } : {
         id: "decline-morra",
         cat: "openings",
         catLabel: "Openings",
@@ -1147,9 +1338,9 @@
         title: "11. Drag Tough Games Past Move 35—Then Convert Cleanly",
         impact: `${longRp.score_rate}% Rapid`,
         badgeType: "good",
-        proof: `Your wins average <strong>${rp.avg_moves.win} moves</strong> vs losses at <strong>${rp.avg_moves.loss} moves</strong>, and games reaching 36+ moves jump to <strong>${longRp.score_rate}% in Rapid</strong> and <strong>${longBl.score_rate}% in Blitz</strong>${stockfish.browser_mode ? "." : `—yet Stockfish still catches <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong>.`}`,
+        proof: `Your wins average <strong>${rp.avg_moves.win} moves</strong> vs losses at <strong>${rp.avg_moves.loss} moves</strong>, and games reaching 36+ moves score <strong>${longRp.score_rate}% in Rapid</strong> and <strong>${longBl.score_rate}% in Blitz</strong>${isLive ? "." : `—yet Stockfish still catches <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong>.`}`,
         hardRule: "When under pressure, trade into an endgame instead of gambling on a dubious attack; then prioritize rook activity and passed-pawn races to convert cleanly.",
-        action: { label: "Drill Endgame Errors →", go: () => { trainerState.fmt = "all"; trainerState.motif = "Endgame Conversion Error"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+        action: puzzleAction("Drill Endgame Errors →", () => { trainerState.fmt = "all"; trainerState.motif = "Endgame Conversion Error"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
       {
         id: "bullet-discipline",
@@ -1159,9 +1350,9 @@
         title: "12. Bullet Discipline: Keep the Queen Home & Cut Flagging",
         impact: `-${bu.time_trouble.timeout_loss_pct}% Timeouts`,
         badgeType: "warn",
-        proof: `In Bullet, you win <strong>${bu.time_trouble.timeout_win_pct}%</strong> of victories on time, but still lose <strong>${bu.time_trouble.timeout_loss_pct}%</strong> on time. Moving your queen in moves 1–6 drops Bullet win rate from ${bu.early_queen.no_win_rate}% to <strong>${bu.early_queen.yes_win_rate}%</strong>${stockfish.browser_mode ? "." : ` (middlegame ACPL ${sfU.phase_acpl.middlegame}).`}`,
+        proof: `In Bullet, you win <strong>${bu.time_trouble.timeout_win_pct}%</strong> of victories on time, but still lose <strong>${bu.time_trouble.timeout_loss_pct}%</strong> on time. Moving your queen in moves 1–6 changes Bullet win rate from ${bu.early_queen.no_win_rate}% to <strong>${bu.early_queen.yes_win_rate}%</strong>${isLive ? "." : ` (middlegame ACPL ${sfU.phase_acpl.middlegame}).`}`,
         hardRule: "In Bullet, avoid early queen sorties (moves 1–6), pre-move obvious recaptures and castling, and simplify immediately whenever you're up material + clock.",
-        action: { label: "Drill Bullet Blunders →", go: () => { trainerState.fmt = "bullet"; trainerState.motif = "all"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+        action: puzzleAction("Drill Bullet Blunders →", () => { trainerState.fmt = "bullet"; trainerState.motif = "all"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
     ];
   }
@@ -2057,7 +2248,7 @@
         <div>
           <h1 class="page-title">🎬 Hall of Fame &amp; Game Theater</h1>
           <p class="page-subtitle">
-            Watch your <strong>${allGames.length} greatest games</strong> from 2020–2026 replay live on the board — giant upsets, 97%+ accuracy clinics, sacrificial checkmates, and marathon endgames.
+            Watch your <strong>${allGames.length} greatest games</strong> ${stockfish.browser_mode ? "from your archive" : "from 2020–2026"} replay live on the board — giant upsets, high-accuracy clinics, sacrificial checkmates, and marathon endgames.
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -2416,6 +2607,14 @@
           setTimeout(() => { psShare.textContent = "🔗 Share"; }, 1600);
         });
       }
+    });
+  }
+  const psTour = document.getElementById("ps-tour-btn");
+  if (psTour) {
+    psTour.addEventListener("click", () => {
+      overviewState.welcomeDismissed = false;
+      try { localStorage.removeItem("cc_welcome_dismissed"); } catch (e) { /* ignore */ }
+      navigate("overview");
     });
   }
 

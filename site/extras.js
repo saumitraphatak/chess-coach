@@ -644,7 +644,7 @@
       ? dna.radar[dnaState.compareYear] : null;
 
     const mapMeta = {
-      mate_delivered: { label: "👑 Checkmates Delivered", color: [16, 185, 129], desc: "Opponent king square where you delivered checkmate across all 12,844 games." },
+      mate_delivered: { label: "👑 Checkmates Delivered", color: [16, 185, 129], desc: "Opponent king square where you delivered checkmate across all loaded games." },
       mate_suffered:  { label: "💀 Checkmates Suffered", color: [244, 63, 94], desc: "Your king square when you got checkmated." },
       captures_made:  { label: "⚔️ Capture Hotspots", color: [56, 189, 248], desc: `Squares where you captured pieces most (sampled across ${dna.sampled_games.toLocaleString()} games).` },
       blunder_squares:{ label: "🚨 Blunder Squares (SF19)", color: [245, 158, 11], desc: "Destination squares of your Stockfish 19 flagged blunders." },
@@ -701,7 +701,7 @@
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Bloodiest Capture Square</div>
-          <div class="kpi-value" style="color:var(--sky)" class="mono">${dna.highlights.top_capture_sq.square.toUpperCase()}</div>
+          <div class="kpi-value mono" style="color:var(--sky)">${dna.highlights.top_capture_sq.square.toUpperCase()}</div>
           <div class="kpi-sub">${dna.highlights.top_capture_sq.count.toLocaleString()} captures on ${dna.highlights.top_capture_sq.square}</div>
         </div>
         <div class="kpi-card">
