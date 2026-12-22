@@ -748,19 +748,106 @@ th.th-sort.active { color: var(--sky); }
   .trainer-grid .board-shell { max-width: 520px; }
 }
 
+/* Coach's Playbook cards */
+.playbook-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.rule-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3.5px solid var(--amber);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.rule-card.cat-mindset   { border-left-color: var(--amber); }
+.rule-card.cat-tactics   { border-left-color: var(--rose); }
+.rule-card.cat-openings  { border-left-color: var(--sky); }
+.rule-card.cat-endgame   { border-left-color: var(--emerald); }
+.rule-card.committed {
+  background: rgba(16, 185, 129, 0.06);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.rule-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.rule-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.35;
+}
+.rule-proof {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+.rule-hard {
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+.rule-hard strong { color: var(--amber); }
+.rule-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 4px;
+}
+.rule-tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+.rule-check-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.rule-check-btn:hover { color: var(--text); background: var(--surface-3); }
+.rule-check-btn.active {
+  background: var(--emerald-bg);
+  color: var(--emerald);
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+@media (max-width: 980px) {
+  .playbook-grid { grid-template-columns: 1fr; }
+}
+
 /* Print / export: clean report, no chrome */
 @media print {
   .sidebar, .mobile-topbar, .nav-scrim, #chart-tooltip,
-  .btn, .pill-link, .controls-row, .seg-group, .stat-strip { display: none !important; }
+  .btn, .pill-link, .controls-row, .seg-group, .stat-strip, .rule-check-btn { display: none !important; }
   .app-shell { display: block; }
   .main-content { padding: 0; max-width: none; }
   body { background: #fff; color: #000; }
-  .card, .kpi-card, .fmt-card, .insight-item {
+  .card, .kpi-card, .fmt-card, .insight-item, .rule-card {
     border-color: #ccc !important;
     background: #fff !important;
     break-inside: avoid;
   }
-  .card-title, .page-title, .kpi-value, .insight-title, .bar-label { color: #000 !important; }
-  .page-subtitle, .card-note, .insight-body, .bar-val, .kpi-sub, .kpi-label { color: #333 !important; }
+  .card-title, .page-title, .kpi-value, .insight-title, .bar-label, .rule-title, .rule-hard { color: #000 !important; }
+  .page-subtitle, .card-note, .insight-body, .bar-val, .kpi-sub, .kpi-label, .rule-proof { color: #333 !important; }
   .tag { border: 1px solid #999; }
 }

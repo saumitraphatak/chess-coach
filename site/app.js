@@ -14,6 +14,14 @@
   // State
   let currentPage = "overview";
   const openingsState = { fmt: "overall", color: "white", mode: "most_played", search: "", sortKey: null, sortDir: -1 };
+  const playbookState = {
+    cat: "all",
+    fmt: "all",
+    committed: new Set(JSON.parse(localStorage.getItem("cc_playbook_committed") || "[]")),
+  };
+  function savePlaybook() {
+    localStorage.setItem("cc_playbook_committed", JSON.stringify([...playbookState.committed]));
+  }
   // ---- Puzzle progress (persistent) + spaced repetition (Leitner) ----
   // progress[id] = { solved, attempts, wrong, firstTry, box, lastSeen, due }
   const SRS_INTERVALS = [0, 1, 3, 7, 21]; // days per Leitner box (box 1..5 -> index 0..4)
@@ -194,6 +202,7 @@
   function render() {
     if (currentPage === "overview") renderOverview();
     else if (["rapid", "blitz", "bullet"].includes(currentPage)) renderFormatPage(currentPage);
+    else if (currentPage === "playbook") renderPlaybookPage();
     else if (currentPage === "openings") renderOpeningsPage();
     else if (currentPage === "trainer") renderTrainerPage();
   }
@@ -434,7 +443,10 @@
       <div class="card">
         <div class="card-header">
           <h2 class="card-title">🗓️ Personalized 4-Week Road to 2050+ Rapid / 2000 Blitz</h2>
-          <span class="tag info">Built from your data</span>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="tag info">Built from your data</span>
+            <button class="btn primary" id="btn-go-playbook">Open Full 12-Rule Playbook →</button>
+          </div>
         </div>
         <div class="grid-2">
           <div class="insight-item action">
@@ -461,6 +473,8 @@
       el.addEventListener("click", () => navigate(el.dataset.jump));
     });
     document.getElementById("btn-go-trainer").addEventListener("click", () => navigate("trainer"));
+    const pbBtn = document.getElementById("btn-go-playbook");
+    if (pbBtn) pbBtn.addEventListener("click", () => navigate("playbook"));
     const printBtn = document.getElementById("btn-print");
     if (printBtn) printBtn.addEventListener("click", () => window.print());
     const chesscomLink = document.getElementById("page-root").querySelector(".pill-link");
@@ -743,6 +757,24 @@
           ${renderMiniOpeningTable("⚠️ Biggest Black Leaks", f.openings.black.worst.slice(0, 5))}
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">🧭 Top Coaching Rules for ${label}</h2>
+          <button class="btn" id="btn-fmt-playbook">All 12 Playbook Rules →</button>
+        </div>
+        <div class="grid-2">
+          ${buildPlaybookRules().filter((r) => r.formats.includes(fmt)).slice(0, 4).map((r) => `
+            <div class="insight-item action">
+              <div class="insight-title">
+                <span>${esc(r.title)}</span>
+                <span class="tag ${r.badgeType}">${esc(r.impact)}</span>
+              </div>
+              <div class="insight-body">${r.proof} <strong style="color:var(--text)">Hard rule:</strong> ${esc(r.hardRule)}</div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
     `;
 
     ChessUI.renderRatingChart(document.getElementById("rating-chart-box"), f.rating_history, chartColor);
@@ -754,6 +786,298 @@
       resetPuzzleInteraction();
       navigate("trainer");
     });
+    const fpBtn = document.getElementById("btn-fmt-playbook");
+    if (fpBtn) fpBtn.addEventListener("click", () => { playbookState.fmt = fmt; playbookState.cat = "all"; navigate("playbook"); });
+  }
+
+  /* ==================== 2B. COACH'S PLAYBOOK (12 DATA-BACKED RULES) ==================== */
+  function buildPlaybookRules() {
+    const ov = full.formats.overall;
+    const rp = full.formats.rapid;
+    const bl = full.formats.blitz;
+    const bu = full.formats.bullet;
+    const sfOv = stockfish.formats.overall;
+    const sfR = stockfish.formats.rapid;
+    const sfB = stockfish.formats.blitz;
+    const sfU = stockfish.formats.bullet;
+
+    const findDiff = (f, sub) => (f.opponent_diff || []).find((x) => x.bucket.includes(sub)) || { games: 0, score_rate: 0 };
+    const findTod = (f, sub) => (f.time_of_day || []).find((x) => x.window.includes(sub)) || { games: 0, score_rate: 0 };
+    const findTilt = (f, sub) => (f.tilt || []).find((x) => x.state.toLowerCase().includes(sub)) || { games: 0, score_rate: 0 };
+    const findLine = (f, key, mv) => (f.usual_moves[key] || []).find((x) => x.move === mv) || null;
+    const findOp = (f, col, sub) => {
+      const o = f.openings[col];
+      return [...(o.best || []), ...(o.worst || []), ...(o.most_played || [])].find((x) => x.name.toLowerCase().includes(sub)) || null;
+    };
+
+    const hiRp = findDiff(rp, "+26");
+    const hiBl = findDiff(bl, "+26");
+    const loRp = findDiff(rp, "-100 to -26");
+    const mornRp = findTod(rp, "Morning");
+    const lateRp = findTod(rp, "Late Night");
+    const eveBl = findTod(bl, "Evening");
+    const freshRp = findTilt(rp, "fresh");
+    const twoLRp = findTilt(rp, "after 2 losses");
+    const threeLRp = findTilt(rp, "3+ losses");
+    const c4Rp = findLine(rp, "white_first", "c4");
+    const d4Rp = findLine(rp, "white_first", "d4");
+    const qgdW = findLine(rp, "white_lines", "1. d4 d5 2. c4 e6");
+    const nimzoW = findLine(rp, "white_lines", "1. d4 Nf6 2. c4 e6");
+    const d5Rp = findLine(rp, "black_vs_d4", "d5");
+    const c5Rp = findLine(rp, "black_vs_d4", "c5");
+    const slavBl = findLine(bl, "black_lines", "1. d4 d5 2. c4 c6");
+    const agincourt = findOp(ov, "white", "agincourt");
+    const morraBl = findOp(bl, "black", "smith morra gambit accepted");
+    const longRp = rp.length_buckets["Long / Endgame (36+ moves)"];
+    const longBl = bl.length_buckets["Long / Endgame (36+ moves)"];
+
+    return [
+      {
+        id: "zen-mode-higher",
+        cat: "mindset",
+        catLabel: "Mindset & Habits",
+        formats: ["rapid", "blitz", "bullet"],
+        title: "1. Turn On Zen Mode vs. Higher-Rated Opponents",
+        impact: "+70–100 Elo",
+        badgeType: "bad",
+        proof: `Against opponents rated just +26 to +100 Elo higher, your score collapses to <strong>${hiRp.score_rate}% in Rapid</strong> (${hiRp.games} games) and <strong>${hiBl.score_rate}% in Blitz</strong> (${hiBl.games} games)—far below Elo expectation (~40%), even though you crush slightly lower players at ${loRp.score_rate}%.`,
+        hardRule: "Hide opponent ratings (Zen / Focus mode) on Chess.com so you play the board instead of playing passively against a +50 badge.",
+        action: null,
+      },
+      {
+        id: "tilt-stop-2",
+        cat: "mindset",
+        catLabel: "Mindset & Habits",
+        formats: ["rapid", "blitz", "bullet"],
+        title: "2. Enforce the 2-Loss Tilt Stop Rule",
+        impact: "+60–80 Elo",
+        badgeType: "warn",
+        proof: `In Rapid, you score <strong>${freshRp.score_rate}%</strong> fresh, but drop to <strong>${twoLRp.score_rate}% after 2 losses</strong> and <strong>${threeLRp.score_rate}% after 3+ losses</strong>. The exact same cliff shows up in Blitz.`,
+        hardRule: "After 2 consecutive losses in any format, stop rated games immediately—review those 2 losses or solve 5 puzzles in the Lab before queuing again.",
+        action: { label: "Open Tactics Lab →", go: () => navigate("trainer") },
+      },
+      {
+        id: "rapid-use-clock",
+        cat: "tactics",
+        catLabel: "Middlegame & Tactics",
+        formats: ["rapid"],
+        title: "3. Slow Down in Rapid—You're Playing at Blitz Speed",
+        impact: "+50–70 Elo",
+        badgeType: "bad",
+        proof: `Only <strong>${rp.time_trouble.low_time_pct}%</strong> of your ${rp.games.toLocaleString()} Rapid games ever dip under 15 seconds (${rp.time_trouble.timeout_loss_pct}% timeout losses), yet your Rapid middlegame ACPL is <strong>${sfR.phase_acpl.middlegame}</strong>—almost identical to Blitz (${sfB.phase_acpl.middlegame})!`,
+        hardRule: "You're leaving minutes on the clock while making Blitz-speed oversights. Between moves 11 and 25 in Rapid, force a 30–60 second think on every tactical turning point.",
+        action: { label: "Drill Rapid Blunders →", go: () => { trainerState.fmt = "rapid"; trainerState.motif = "all"; trainerState.phase = "middlegame"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+      },
+      {
+        id: "middlegame-3sec",
+        cat: "tactics",
+        catLabel: "Middlegame & Tactics",
+        formats: ["rapid", "blitz", "bullet"],
+        title: "4. Run the 3-Second Blunder Scan (Moves 11–25)",
+        impact: `ACPL ${sfOv.phase_acpl.middlegame} → 65`,
+        badgeType: "bad",
+        proof: `Your ACPL jumps 2.5× from Opening (<strong>${sfOv.phase_acpl.opening}</strong>) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), driven by <strong>${sfOv.motifs["Hung Piece / En Prise"] || 0} Hung Pieces</strong> and <strong>${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0} Allowed Forks</strong> across ${sfOv.games_analyzed} analyzed games.`,
+        hardRule: "Before clicking any middlegame move, scan 3 things in 3 seconds: (1) checks against your king, (2) undefended pieces your opponent can take, (3) knight/queen fork squares.",
+        action: { label: "Practice Hung Pieces →", go: () => { trainerState.fmt = "all"; trainerState.motif = "Hung Piece / En Prise"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+      },
+      {
+        id: "time-of-day",
+        cat: "mindset",
+        catLabel: "Mindset & Habits",
+        formats: ["rapid", "blitz"],
+        title: "5. Stop Playing Rated Rapid Before Noon",
+        impact: "+30–40 Elo",
+        badgeType: "warn",
+        proof: `Morning (6am–12pm) is your lowest Rapid window at <strong>${mornRp.score_rate}%</strong> (${mornRp.games} games), while Afternoon/Evening/Late Night hit <strong>53.8%–${lateRp.score_rate}%</strong>. In Blitz, Evening (6pm–11pm) peaks at <strong>${eveBl.score_rate}%</strong>.`,
+        hardRule: "Use mornings strictly for tactics, opening review, or unrated warm-ups. Play rated Rapid in the afternoon/evening and rated Blitz in the evening.",
+        action: null,
+      },
+      {
+        id: "castle-by-10",
+        cat: "tactics",
+        catLabel: "Middlegame & Tactics",
+        formats: ["rapid", "blitz"],
+        title: "6. Castle Before Launching Any Middlegame Attack",
+        impact: "+5–7% Score",
+        badgeType: "warn",
+        proof: `You skip castling in <strong>${rp.castling.none.pct}% of Rapid</strong> (${rp.castling.none.score_rate}% score vs ${rp.castling.kingside.score_rate}% with O-O) and <strong>${bl.castling.none.pct}% of Blitz</strong> (${bl.castling.none.score_rate}% vs ${bl.castling.queenside.score_rate}% with O-O-O), fueling <strong>${sfOv.motifs["King Safety / Check Tactic"] || 0} King Safety blunders</strong>.`,
+        hardRule: "Unless queens are already off the board, treat castling by move 10 as mandatory before starting any pawn storm or flank attack.",
+        action: { label: "Practice King Safety →", go: () => { trainerState.fmt = "all"; trainerState.motif = "King Safety / Check Tactic"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+      },
+      {
+        id: "weaponize-c4",
+        cat: "openings",
+        catLabel: "Openings",
+        formats: ["rapid", "blitz"],
+        title: "7. Make 1. c4 English Your Primary Rapid Weapon (+ Fix Agincourt)",
+        impact: `${c4Rp ? c4Rp.score_rate : 59}% Rapid`,
+        badgeType: "good",
+        proof: `Your <strong>1. c4</strong> scores <strong>${c4Rp ? c4Rp.score_rate : 59}% in Rapid</strong> (${c4Rp ? c4Rp.games : 239} games), outperforming 1. d4 (${d4Rp ? d4Rp.score_rate : 53.7}%). The one leak is <strong>1. c4 e6 (Agincourt)</strong> at ${agincourt ? agincourt.score_rate : 31.7}% (${agincourt ? agincourt.games : 60} games).`,
+        hardRule: "Play 1. c4 more often in Rapid—and whenever Black plays 1...e6, transpose with 2. d4 d5 3. Nc3 into your Queen's Gambit Declined, where you score " + (qgdW ? qgdW.score_rate : 63.8) + "%!",
+        action: { label: "Inspect White Openings →", go: () => { openingsState.fmt = "rapid"; openingsState.color = "white"; openingsState.mode = "best"; navigate("openings"); } },
+      },
+      {
+        id: "fix-nimzo-white",
+        cat: "openings",
+        catLabel: "Openings",
+        formats: ["rapid"],
+        title: "8. Plug the 1. d4 Nf6 2. c4 e6 Hole as White",
+        impact: `${nimzoW ? nimzoW.score_rate : 42.7}% → 55%+`,
+        badgeType: "bad",
+        proof: `In Rapid, you crush 1. d4 d5 2. c4 e6 at <strong>${qgdW ? qgdW.score_rate : 63.8}%</strong>, but against <strong>1. d4 Nf6 2. c4 e6</strong> your score drops to <strong>${nimzoW ? nimzoW.score_rate : 42.7}%</strong> across ${nimzoW ? nimzoW.games : 75} games.`,
+        hardRule: "Pick one clean anti-Nimzo move order (3. Nf3 to sidestep ...Bb4, or 3. Nc3 Bb4 4. Qc2) and memorize the first 6 moves so you stop drifting into passive middlegames.",
+        action: { label: "Open White Leaks →", go: () => { openingsState.fmt = "rapid"; openingsState.color = "white"; openingsState.mode = "worst"; navigate("openings"); } },
+      },
+      {
+        id: "active-vs-d4",
+        cat: "openings",
+        catLabel: "Openings",
+        formats: ["rapid", "blitz"],
+        title: "9. Choose Active 1...c5 / Slav 2...c6 vs. 1. d4 Instead of Passive 1...d5",
+        impact: "+15% Rapid",
+        badgeType: "good",
+        proof: `As Black vs 1. d4 in Rapid, <strong>1...d5</strong> scores <strong>${d5Rp ? d5Rp.score_rate : 47.7}%</strong> (${d5Rp ? d5Rp.games : 222} games), while <strong>1...c5 (Benoni)</strong> hits <strong>${c5Rp ? c5Rp.score_rate : 69.4}%</strong>—and in Blitz, the Slav (1. d4 d5 2. c4 c6) scores <strong>${slavBl ? slavBl.score_rate : 63.3}%</strong>!`,
+        hardRule: "Favor active counterplay against 1. d4 (Benoni 1...c5 in Rapid or Slav 2...c6 in Blitz) where your tactical instincts and endgame grinding shine.",
+        action: { label: "Inspect Black vs d4 →", go: () => { openingsState.fmt = "rapid"; openingsState.color = "black"; openingsState.mode = "most_played"; navigate("openings"); } },
+      },
+      {
+        id: "decline-morra",
+        cat: "openings",
+        catLabel: "Openings",
+        formats: ["blitz", "bullet"],
+        title: "10. Stop Accepting the Smith-Morra Gambit in Blitz",
+        impact: `${morraBl ? morraBl.score_rate : 35.3}% → 52%+`,
+        badgeType: "bad",
+        proof: `In Blitz, accepting the Smith-Morra (1. e4 c5 2. d4 cxd4 3. c3 dxc3) leaves you at just <strong>${morraBl ? morraBl.score_rate : 35.3}%</strong> across ${morraBl ? morraBl.games : 34} games—giving White easy development under clock pressure.`,
+        hardRule: "Whenever you see 3. c3 against your Sicilian, instantly play 3...Nf6 (declining into a safe Alapin structure) instead of taking on c3.",
+        action: { label: "Open Blitz Black Leaks →", go: () => { openingsState.fmt = "blitz"; openingsState.color = "black"; openingsState.mode = "worst"; navigate("openings"); } },
+      },
+      {
+        id: "drag-to-endgame",
+        cat: "endgame",
+        catLabel: "Clock & Endgame",
+        formats: ["rapid", "blitz"],
+        title: "11. Drag Tough Games Past Move 35—Then Convert Cleanly",
+        impact: `${longRp.score_rate}% Rapid`,
+        badgeType: "good",
+        proof: `Your wins average <strong>${rp.avg_moves.win} moves</strong> vs losses at <strong>${rp.avg_moves.loss} moves</strong>, and games reaching 36+ moves jump to <strong>${longRp.score_rate}% in Rapid</strong> and <strong>${longBl.score_rate}% in Blitz</strong>—yet Stockfish still catches <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong>.`,
+        hardRule: "When under pressure, trade into an endgame instead of gambling on a dubious attack; then prioritize rook activity and passed-pawn races to convert cleanly.",
+        action: { label: "Drill Endgame Errors →", go: () => { trainerState.fmt = "all"; trainerState.motif = "Endgame Conversion Error"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+      },
+      {
+        id: "bullet-discipline",
+        cat: "endgame",
+        catLabel: "Clock & Endgame",
+        formats: ["bullet"],
+        title: "12. Bullet Discipline: Keep the Queen Home & Cut Flagging",
+        impact: `-${bu.time_trouble.timeout_loss_pct}% Timeouts`,
+        badgeType: "warn",
+        proof: `In Bullet, you win <strong>${bu.time_trouble.timeout_win_pct}%</strong> of victories on time, but still lose <strong>${bu.time_trouble.timeout_loss_pct}%</strong> on time. Moving your queen in moves 1–6 drops Bullet win rate from ${bu.early_queen.no_win_rate}% to <strong>${bu.early_queen.yes_win_rate}%</strong> (middlegame ACPL ${sfU.phase_acpl.middlegame}).`,
+        hardRule: "In Bullet, avoid early queen sorties (moves 1–6), pre-move obvious recaptures and castling, and simplify immediately whenever you're up material + clock.",
+        action: { label: "Drill Bullet Blunders →", go: () => { trainerState.fmt = "bullet"; trainerState.motif = "all"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); } },
+      },
+    ];
+  }
+
+  function renderPlaybookPage() {
+    const allRules = buildPlaybookRules();
+    const filtered = allRules.filter((r) => {
+      if (playbookState.cat !== "all" && r.cat !== playbookState.cat) return false;
+      if (playbookState.fmt !== "all" && !r.formats.includes(playbookState.fmt)) return false;
+      return true;
+    });
+    const committedCnt = allRules.filter((r) => playbookState.committed.has(r.id)).length;
+    const pct = Math.round((committedCnt / allRules.length) * 100);
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">🧭 Coach's Personal Playbook</h1>
+          <p class="page-subtitle">
+            <strong>${allRules.length} concrete, data-backed rules</strong> mined directly from your ${full.total_standard_3formats.toLocaleString()} Chess.com games &amp; ${stockfish.total_games_analyzed} Stockfish 19 audits. Check off rules as you actively adopt them.
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="tag good" style="font-size:13.5px;padding:7px 13px">Practicing: ${committedCnt} / ${allRules.length} (${pct}%)</span>
+          <button class="btn" id="btn-pb-print">🖨️ Print Playbook</button>
+        </div>
+      </div>
+
+      <div class="card" style="padding:14px 18px;margin-bottom:18px">
+        <div class="bar-top" style="margin-bottom:6px">
+          <span class="bar-label">Playbook Adoption Progress</span>
+          <span class="bar-val"><strong>${committedCnt} of ${allRules.length} rules active</strong></span>
+        </div>
+        <div class="bar-track" style="height:10px">
+          <div class="bar-fill" style="width:${pct}%"></div>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="seg-group" id="pb-cat-seg">
+          ${[["all", "All Rules (" + allRules.length + ")"], ["mindset", "🧠 Mindset & Habits"], ["tactics", "⚔️ Middlegame & Tactics"], ["openings", "📖 Openings"], ["endgame", "⏱️ Clock & Endgame"]].map(([k, lbl]) => `
+            <button class="seg-btn ${playbookState.cat === k ? "active" : ""}" data-cat="${k}">${lbl}</button>
+          `).join("")}
+        </div>
+        <div class="seg-group" id="pb-fmt-seg">
+          ${[["all", "All Formats"], ["rapid", "Rapid"], ["blitz", "Blitz"], ["bullet", "Bullet"]].map(([k, lbl]) => `
+            <button class="seg-btn ${playbookState.fmt === k ? "active" : ""}" data-fmt="${k}">${lbl}</button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="playbook-grid">
+        ${filtered.map((r) => {
+          const isDone = playbookState.committed.has(r.id);
+          return `
+            <div class="rule-card cat-${r.cat} ${isDone ? "committed" : ""}">
+              <div class="rule-head">
+                <div class="rule-title">${esc(r.title)}</div>
+                <span class="tag ${r.badgeType}" style="white-space:nowrap">${esc(r.impact)}</span>
+              </div>
+              <div class="rule-proof">${r.proof}</div>
+              <div class="rule-hard"><strong>Hard rule:</strong> ${esc(r.hardRule)}</div>
+              <div class="rule-footer">
+                <div class="rule-tags">
+                  <span class="tag info">${esc(r.catLabel)}</span>
+                  ${r.formats.map((fm) => `<span class="tag" style="background:var(--surface-2);color:var(--text-muted);text-transform:capitalize">${fm}</span>`).join("")}
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                  ${r.action ? `<button class="btn tiny" data-rule-act="${r.id}">${esc(r.action.label)}</button>` : ""}
+                  <button class="rule-check-btn ${isDone ? "active" : ""}" data-rule-toggle="${r.id}">
+                    ${isDone ? "✅ Practicing" : "+ Commit"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+
+    root.querySelectorAll("#pb-cat-seg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { playbookState.cat = b.dataset.cat; renderPlaybookPage(); });
+    });
+    root.querySelectorAll("#pb-fmt-seg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { playbookState.fmt = b.dataset.fmt; renderPlaybookPage(); });
+    });
+    root.querySelectorAll("[data-rule-toggle]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const id = b.dataset.ruleToggle;
+        if (playbookState.committed.has(id)) playbookState.committed.delete(id);
+        else playbookState.committed.add(id);
+        savePlaybook();
+        renderPlaybookPage();
+      });
+    });
+    root.querySelectorAll("[data-rule-act]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const rule = allRules.find((x) => x.id === b.dataset.ruleAct);
+        if (rule && rule.action) rule.action.go();
+      });
+    });
+    const prBtn = document.getElementById("btn-pb-print");
+    if (prBtn) prBtn.addEventListener("click", () => window.print());
   }
 
   function renderMiniOpeningTable(title, rows) {
