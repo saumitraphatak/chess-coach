@@ -280,6 +280,7 @@
     else if (currentPage === "dna" && window.ChessExtras) window.ChessExtras.renderDnaPage(root);
     else if (currentPage === "rivals" && window.ChessExtras) window.ChessExtras.renderRivalsPage(root);
     else if (currentPage === "wrapped" && window.ChessExtras) window.ChessExtras.renderWrappedPage(root);
+    else if (currentPage === "coach" && window.ChessCoachChat) window.ChessCoachChat.renderPage(root, navigate);
   }
 
   /* ---- Activity heatmap (day x hour) ---- */
@@ -2524,6 +2525,7 @@
     resetPuzzleInteraction();
     openingsState.search = ""; openingsState.sortKey = null;
     if (window.ChessExtras && window.ChessExtras.resetState) window.ChessExtras.resetState();
+    if (window.ChessCoachChat && window.ChessCoachChat.resetState) window.ChessCoachChat.resetState();
     syncSidebarAndSwitcher();
     render();
   }
