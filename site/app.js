@@ -84,6 +84,51 @@
 
   const solvedCount = () => Object.values(trainerState.progress).filter((p) => p.solved).length;
 
+  // ---- Live engine (optional; only when the app is served over HTTP via start_server.sh) ----
+  const engine = { status: "unknown", name: null, depth: 16, eval: null }; // eval = {fen, loading, data, error}
+  const engineAvailable = () => typeof location !== "undefined" && /^https?:$/.test(location.protocol);
+
+  function probeEngine() {
+    if (engine.status !== "unknown" || !engineAvailable()) return;
+    engine.status = "probing";
+    fetch("/engine/health").then((r) => r.json()).then((d) => {
+      engine.status = d && d.ok ? "ok" : "off";
+      if (d && d.name) engine.name = d.name;
+      if (d && d.default_depth) engine.depth = d.default_depth;
+      if (currentPage === "trainer") renderTrainerPage();
+    }).catch(() => { engine.status = "off"; });
+  }
+
+  function analyzePosition(fen) {
+    engine.eval = { fen, loading: true, data: null, error: null };
+    renderTrainerPage();
+    fetch(`/engine/analyze?fen=${encodeURIComponent(fen)}&depth=${engine.depth}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d || !d.ok) engine.eval = { fen, loading: false, data: null, error: (d && d.reason) || "analysis failed" };
+        else engine.eval = { fen, loading: false, data: d, error: null };
+        if (currentPage === "trainer") renderTrainerPage();
+      })
+      .catch((e) => { engine.eval = { fen, loading: false, data: null, error: String(e) }; if (currentPage === "trainer") renderTrainerPage(); });
+  }
+
+  function fmtEngineScore(score) {
+    if (!score) return "—";
+    if (score.type === "mate") return (score.value > 0 ? "#" : "#-") + Math.abs(score.value);
+    const v = (score.value / 100).toFixed(2);
+    return score.value >= 0 ? "+" + v : v;
+  }
+
+  // Convert a UCI pv (from the shown FEN) into readable SAN.
+  function pvToSan(fen, pvUci) {
+    try {
+      const g = new MiniChess(fen);
+      const out = [];
+      for (const u of pvUci.slice(0, 8)) { const m = g.move(u); if (!m) break; out.push(m.san); }
+      return out.join(" ");
+    } catch (e) { return pvUci.slice(0, 8).join(" "); }
+  }
+
   function scoreClass(rate) {
     if (rate >= 55) return "good";
     if (rate >= 48) return "info";
@@ -970,6 +1015,13 @@
     const total = stockfish.puzzles.length;
     const firstTryPct = session.attempts ? Math.round((session.firstTry / Math.max(session.solved, 1)) * 100) : 0;
 
+    // Position currently shown on the board (solve position, or stepped through the PV during review)
+    let shownFenForEngine = pz ? pz.fen : null;
+    if (pz && trainerState.revealed && trainerState.pvIndex > 0) {
+      try { const gp = new MiniChess(pz.fen); for (let i = 0; i < trainerState.pvIndex; i++) { if (!gp.moveSan(pz.pv_san[i])) break; } shownFenForEngine = gp.fen(); } catch (e) { /* keep base */ }
+    }
+    if (engine.status === "unknown") probeEngine();
+
     root.innerHTML = `
       <div class="page-header">
         <div>
@@ -1038,7 +1090,7 @@
             </div>
             ${trainerState.revealed ? `
               <div class="pv-bar">
-                <span class="pv-label">Engine line</span>
+                <span class="pv-label">Game line</span>
                 <button class="btn tiny" id="pv-start" title="Start of line">⏮</button>
                 <button class="btn tiny" id="pv-prev" title="Previous move">◀</button>
                 <span class="pv-pos mono">${trainerState.pvIndex} / ${pz.pv_san.length}</span>
@@ -1046,6 +1098,26 @@
                 <span class="pv-moves mono">${pz.pv_san.map((s, i) => `<span class="${i < trainerState.pvIndex ? "pv-done" : ""}">${esc(s)}</span>`).join(" ")}</span>
               </div>
             ` : ""}
+            ${engine.status === "ok" ? (() => {
+              const ev = engine.eval && engine.eval.fen === shownFenForEngine ? engine.eval : null;
+              return `
+              <div class="engine-panel">
+                <div class="engine-row">
+                  <span class="pv-label">🔎 Live engine</span>
+                  <button class="btn tiny" id="btn-analyze">Analyze position</button>
+                  <span class="engine-name mono">${esc(engine.name || "Stockfish")}</span>
+                </div>
+                ${ev && ev.loading ? `<div class="engine-out mono">Analyzing at depth ${engine.depth}…</div>` : ""}
+                ${ev && ev.error ? `<div class="engine-out error">Engine error: ${esc(ev.error)}</div>` : ""}
+                ${ev && ev.data ? `
+                  <div class="engine-out">
+                    <strong class="mono">${fmtEngineScore(ev.data.score)}</strong>
+                    at depth ${ev.data.depth ?? engine.depth} •
+                    best <strong class="mono">${esc(pvToSan(shownFenForEngine, (ev.data.pv || []).slice(0, 1)) || ev.data.bestmove || "")}</strong><br/>
+                    <span style="color:var(--text-muted)">line: <span class="mono">${esc(pvToSan(shownFenForEngine, ev.data.pv || []))}</span></span>
+                  </div>` : ""}
+              </div>`;
+            })() : ""}
           </div>
 
           <div class="card" style="margin-bottom:0">
@@ -1185,6 +1257,11 @@
     } else if (trainerState.selectedSq) {
       legalDests = solveGame.legalDestinations(trainerState.selectedSq).map((d) => d.to);
     }
+    // Live-engine best-move arrow (blue) for the currently shown position
+    if (engine.eval && engine.eval.fen === shownFenForEngine && engine.eval.data) {
+      const bm = (engine.eval.data.pv && engine.eval.data.pv[0]) || engine.eval.data.bestmove;
+      if (bm && bm.length >= 4) arrows.push({ from: bm.slice(0, 2), to: bm.slice(2, 4), color: "#38bdf8" });
+    }
     if (trainerState.hintSq && !trainerState.revealed) { /* hintSq rendered below */ }
 
     function finalizeMove(from, to, promo) {
@@ -1278,6 +1355,9 @@
       trainerState.flipOverride = !flipped;
       renderTrainerPage();
     });
+
+    const analyzeBtn = document.getElementById("btn-analyze");
+    if (analyzeBtn) analyzeBtn.addEventListener("click", () => analyzePosition(shownFenForEngine));
 
     if (!trainerState.revealed) {
       const hintBtn = document.getElementById("btn-hint");

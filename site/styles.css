@@ -666,6 +666,17 @@ th.th-sort.active { color: var(--sky); }
 .promo-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .promo-btn { background: var(--surface-3); }
 
+/* Live engine panel */
+.engine-panel {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.engine-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.engine-name { font-size: 11px; color: var(--text-dim); margin-left: auto; }
+.engine-out { font-size: 13px; margin-top: 8px; color: var(--text); }
+.engine-out.error { color: var(--rose); }
+
 /* Offline-disabled link */
 .pill-link.disabled { opacity: 0.45; cursor: not-allowed; }
 
