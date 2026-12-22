@@ -389,6 +389,10 @@ td {
 
 tr:hover td { background: rgba(255, 255, 255, 0.02); }
 
+th.th-sort { cursor: pointer; user-select: none; white-space: nowrap; }
+th.th-sort:hover { color: var(--text); }
+th.th-sort.active { color: var(--sky); }
+
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* Segmented Controls / Filters */

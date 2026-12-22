@@ -13,7 +13,7 @@
 
   // State
   let currentPage = "overview";
-  const openingsState = { fmt: "overall", color: "white", mode: "most_played", search: "" };
+  const openingsState = { fmt: "overall", color: "white", mode: "most_played", search: "", sortKey: null, sortDir: -1 };
   // ---- Puzzle progress (persistent) + spaced repetition (Leitner) ----
   // progress[id] = { solved, attempts, wrong, firstTry, box, lastSeen, due }
   const SRS_INTERVALS = [0, 1, 3, 7, 21]; // days per Leitner box (box 1..5 -> index 0..4)
@@ -710,9 +710,19 @@
     const f = full.formats[openingsState.fmt];
     const um = f.usual_moves;
     const opsRaw = f.openings[openingsState.color][openingsState.mode] || [];
-    const ops = openingsState.search
+    let ops = openingsState.search
       ? opsRaw.filter((o) => o.name.toLowerCase().includes(openingsState.search.toLowerCase()))
-      : opsRaw;
+      : opsRaw.slice();
+    if (openingsState.sortKey) {
+      const k = openingsState.sortKey, dir = openingsState.sortDir;
+      ops.sort((a, b) => {
+        let av = a[k], bv = b[k];
+        if (k === "eco" || k === "name") { av = String(av).toLowerCase(); bv = String(bv).toLowerCase(); return av < bv ? -dir : av > bv ? dir : 0; }
+        return (Number(av) - Number(bv)) * dir;
+      });
+    }
+    const sortableCols = [["eco", "ECO"], ["name", "Opening Name"], ["games", "Games"], [null, "W / D / L"], ["score_rate", "Score Rate"], ["avg_moves", "Avg Moves"]];
+    const arrow = (k) => openingsState.sortKey === k ? (openingsState.sortDir === 1 ? " ▲" : " ▼") : "";
 
     root.innerHTML = `
       <div class="page-header">
@@ -838,12 +848,9 @@
           <table>
             <thead>
               <tr>
-                <th>ECO</th>
-                <th>Opening Name</th>
-                <th>Games</th>
-                <th>W / D / L</th>
-                <th>Score Rate</th>
-                <th>Avg Moves</th>
+                ${sortableCols.map(([k, lbl]) => k
+                  ? `<th class="th-sort ${openingsState.sortKey === k ? "active" : ""}" data-sort="${k}">${lbl}${arrow(k)}</th>`
+                  : `<th>${lbl}</th>`).join("")}
               </tr>
             </thead>
             <tbody>
@@ -875,6 +882,14 @@
     document.getElementById("op-search").addEventListener("input", (e) => {
       openingsState.search = e.target.value;
       renderOpeningsPage();
+    });
+    root.querySelectorAll(".th-sort").forEach((th) => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.sort;
+        if (openingsState.sortKey === k) openingsState.sortDir *= -1;
+        else { openingsState.sortKey = k; openingsState.sortDir = (k === "eco" || k === "name") ? 1 : -1; }
+        renderOpeningsPage();
+      });
     });
   }
 
