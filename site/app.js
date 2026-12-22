@@ -11,6 +11,8 @@
   document.getElementById("badge-puzzles").textContent = stockfish.puzzles.length;
   const badgeTheater = document.getElementById("badge-theater");
   if (badgeTheater && highlights && highlights.games) badgeTheater.textContent = highlights.games.length;
+  const badgeBril = document.getElementById("badge-brilliance");
+  if (badgeBril && window.CHESS_EXTRAS && window.CHESS_EXTRAS.brilliance) badgeBril.textContent = window.CHESS_EXTRAS.brilliance.length;
   document.getElementById("sidebar-meta").textContent =
     `${full.total_standard_3formats.toLocaleString()} games • ${stockfish.total_games_analyzed} SF19 deep`;
 
@@ -217,6 +219,7 @@
 
   function navigate(page) {
     if (page !== "theater") stopTheaterTimer();
+    if (window.ChessExtras) window.ChessExtras.stopTimers();
     currentPage = page;
     document.querySelectorAll("#main-nav .nav-item").forEach((b) => {
       b.classList.toggle("active", b.dataset.page === page);
@@ -234,6 +237,11 @@
     else if (currentPage === "theater") renderTheaterPage();
     else if (currentPage === "arena" && window.ChessArena) window.ChessArena.render(root);
     else if (currentPage === "play" && window.ChessArena) window.ChessArena.renderPlay(root);
+    else if (currentPage === "ghost" && window.ChessExtras) window.ChessExtras.renderGhostPage(root, navigate);
+    else if (currentPage === "brilliance" && window.ChessExtras) window.ChessExtras.renderBrilliancePage(root);
+    else if (currentPage === "dna" && window.ChessExtras) window.ChessExtras.renderDnaPage(root);
+    else if (currentPage === "rivals" && window.ChessExtras) window.ChessExtras.renderRivalsPage(root);
+    else if (currentPage === "wrapped" && window.ChessExtras) window.ChessExtras.renderWrappedPage(root);
   }
 
   /* ---- Activity heatmap (day x hour) ---- */
