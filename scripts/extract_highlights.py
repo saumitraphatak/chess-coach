@@ -310,7 +310,7 @@ def main():
     data_js = os.path.join(SITE_DIR, "data.js")
     with open(data_js, "w") as f:
         f.write("window.CHESS_DATA = ")
-        json.dump({"full": full, "stockfish": sf, "highlights": selected}, f, separators=(",", ":"))
+        json.dump({"full": full, "stockfish": sf, "highlights": {"count": len(selected), "games": selected}}, f, separators=(",", ":"))
         f.write(";\n")
     print(f"Re-bundled {data_js} ({os.path.getsize(data_js):,} bytes)", flush=True)
 
