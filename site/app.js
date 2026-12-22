@@ -1,5 +1,6 @@
 (function () {
   const { full, stockfish, highlights } = window.CHESS_DATA;
+  const activity = (typeof window !== "undefined" && window.CHESS_ACTIVITY) ? window.CHESS_ACTIVITY : null;
   const root = document.getElementById("page-root");
 
   // Populate sidebar badges
@@ -16,6 +17,7 @@
   // State
   let currentPage = "overview";
   const openingsState = { fmt: "overall", color: "white", mode: "most_played", search: "", sortKey: null, sortDir: -1 };
+  const overviewState = { heatFmt: "overall" };
   const theaterState = {
     cat: "all",
     idx: 0,
@@ -230,6 +232,86 @@
     else if (currentPage === "openings") renderOpeningsPage();
     else if (currentPage === "trainer") renderTrainerPage();
     else if (currentPage === "theater") renderTheaterPage();
+  }
+
+  /* ---- Activity heatmap (day x hour) ---- */
+  function heatColor(rate, g, maxG) {
+    if (g === 0 || rate == null) return "background:rgba(148,163,184,0.06)";
+    const d = Math.max(-18, Math.min(18, rate - 50)) / 18;
+    const vol = 0.35 + 0.65 * Math.min(1, g / (maxG || 1));
+    const col = d >= 0
+      ? `rgba(16,185,129,${(0.12 + 0.72 * d) * vol})`
+      : `rgba(244,63,94,${(0.12 + 0.72 * -d) * vol})`;
+    return "background:" + col;
+  }
+
+  function buildHeatmapCard(fmt) {
+    const data = activity.formats[fmt] || activity.formats.overall;
+    const labels = activity.weekday_labels;
+    let maxG = 0;
+    data.cells.forEach((row) => row.forEach((c) => { if (c.g > maxG) maxG = c.g; }));
+    const hourHdr = Array.from({ length: 24 }, (_, h) => `<div class="heat-hhdr">${h % 3 === 0 ? h : ""}</div>`).join("");
+    const rows = data.cells.map((row, wd) => `
+      <div class="heat-rowlabel">${labels[wd]}</div>
+      ${row.map((c, hr) => `<div class="heat-cell" style="${heatColor(c.r, c.g, maxG)}" data-wd="${wd}" data-hr="${hr}" data-g="${c.g}" data-r="${c.r == null ? "" : c.r}" tabindex="-1"></div>`).join("")}
+    `).join("");
+    let best = null, worst = null;
+    data.cells.forEach((row, wd) => row.forEach((c, hr) => {
+      if (c.g >= 25 && c.r != null) {
+        if (!best || c.r > best.r) best = { wd, hr, ...c };
+        if (!worst || c.r < worst.r) worst = { wd, hr, ...c };
+      }
+    }));
+    const fmtCell = (x) => x ? `${labels[x.wd]} ${String(x.hr).padStart(2, "0")}:00 (${x.r}% over ${x.g})` : "—";
+    return `
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">🗓️ When You Play Your Best</h2>
+          <div class="seg-group" id="heat-fmt-seg">
+            ${["overall", "rapid", "blitz", "bullet"].map((k) => `<button class="seg-btn ${overviewState.heatFmt === k ? "active" : ""}" data-hfmt="${k}">${k === "overall" ? "All" : k[0].toUpperCase() + k.slice(1)}</button>`).join("")}
+          </div>
+        </div>
+        <div class="heat-wrap">
+          <div class="heat-grid">
+            <div class="heat-corner"></div>
+            ${hourHdr}
+            ${rows}
+          </div>
+        </div>
+        <div class="heat-legend">
+          <span>Score rate:</span>
+          <span class="heat-swatch" style="background:rgba(244,63,94,0.7)"></span> lower
+          <span class="heat-swatch" style="background:rgba(148,163,184,0.15)"></span> ~50%
+          <span class="heat-swatch" style="background:rgba(16,185,129,0.7)"></span> higher
+          <span style="margin-left:auto;color:var(--text-dim)">opacity = volume • times in ${esc(activity.tz)}</span>
+        </div>
+        <p class="card-note" style="margin-top:10px">
+          Best window: <strong>${fmtCell(best)}</strong> • Toughest: <strong>${fmtCell(worst)}</strong>
+          <span style="color:var(--text-dim)"> (cells with 25+ games)</span>
+        </p>
+      </div>`;
+  }
+
+  function wireHeatmap() {
+    root.querySelectorAll("#heat-fmt-seg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { overviewState.heatFmt = b.dataset.hfmt; renderOverview(); });
+    });
+    const tip = document.getElementById("chart-tooltip");
+    root.querySelectorAll(".heat-cell").forEach((cell) => {
+      const show = (e) => {
+        const g = +cell.dataset.g, r = cell.dataset.r;
+        const wd = activity.weekday_labels[+cell.dataset.wd], hr = String(+cell.dataset.hr).padStart(2, "0");
+        tip.innerHTML = g === 0
+          ? `<div style="font-weight:700">${wd} ${hr}:00</div><div>No games</div>`
+          : `<div style="font-weight:700;margin-bottom:2px">${wd} ${hr}:00</div><div>Score: <strong>${r}%</strong></div><div>${g} games</div>`;
+        tip.classList.remove("hidden");
+        tip.style.left = (e.clientX + 14) + "px";
+        tip.style.top = (e.clientY - 12) + "px";
+      };
+      cell.addEventListener("mouseenter", show);
+      cell.addEventListener("mousemove", show);
+      cell.addEventListener("mouseleave", () => tip.classList.add("hidden"));
+    });
   }
 
   /* ==================== 1. OVERVIEW PAGE ==================== */
@@ -492,6 +574,8 @@
           </div>
         </div>
       </div>
+
+      ${activity ? buildHeatmapCard(overviewState.heatFmt) : ""}
     `;
 
     root.querySelectorAll("[data-jump]").forEach((el) => {
@@ -504,6 +588,7 @@
     if (printBtn) printBtn.addEventListener("click", () => window.print());
     const chesscomLink = document.getElementById("page-root").querySelector(".pill-link");
     if (chesscomLink && !navigator.onLine) chesscomLink.addEventListener("click", (e) => e.preventDefault());
+    if (activity) wireHeatmap();
   }
 
   /* ==================== 2. FORMAT ANALYSIS PAGES (RAPID / BLITZ / BULLET) ==================== */

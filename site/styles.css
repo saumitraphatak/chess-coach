@@ -680,6 +680,42 @@ th.th-sort.active { color: var(--sky); }
 /* Offline-disabled link */
 .pill-link.disabled { opacity: 0.45; cursor: not-allowed; }
 
+/* Activity heatmap */
+.heat-wrap { overflow-x: auto; padding-bottom: 4px; }
+.heat-grid {
+  display: grid;
+  grid-template-columns: 34px repeat(24, 1fr);
+  gap: 2px;
+  min-width: 540px;
+}
+.heat-corner, .heat-hhdr, .heat-rowlabel {
+  font-size: 10px;
+  color: var(--text-dim);
+  display: flex;
+  align-items: center;
+}
+.heat-hhdr { justify-content: center; }
+.heat-rowlabel { font-weight: 600; color: var(--text-muted); }
+.heat-cell {
+  aspect-ratio: 1 / 1;
+  border-radius: 3px;
+  min-height: 15px;
+  cursor: default;
+  border: 0;
+  transition: outline 0.1s;
+}
+.heat-cell:hover { outline: 2px solid var(--text); outline-offset: -1px; }
+.heat-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.heat-swatch { width: 16px; height: 12px; border-radius: 3px; display: inline-block; }
+
 /* Tooltip */
 .chart-tooltip {
   position: fixed;
