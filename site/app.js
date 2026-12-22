@@ -1,5 +1,5 @@
 (function () {
-  const { full, stockfish } = window.CHESS_DATA;
+  const { full, stockfish, highlights } = window.CHESS_DATA;
   const root = document.getElementById("page-root");
 
   // Populate sidebar badges
@@ -8,12 +8,30 @@
   document.getElementById("badge-blitz").textContent = full.formats.blitz.current_rating;
   document.getElementById("badge-bullet").textContent = full.formats.bullet.current_rating;
   document.getElementById("badge-puzzles").textContent = stockfish.puzzles.length;
+  const badgeTheater = document.getElementById("badge-theater");
+  if (badgeTheater && highlights && highlights.games) badgeTheater.textContent = highlights.games.length;
   document.getElementById("sidebar-meta").textContent =
     `${full.total_standard_3formats.toLocaleString()} games • ${stockfish.total_games_analyzed} SF19 deep`;
 
   // State
   let currentPage = "overview";
   const openingsState = { fmt: "overall", color: "white", mode: "most_played", search: "", sortKey: null, sortDir: -1 };
+  const theaterState = {
+    cat: "all",
+    idx: 0,
+    ply: 0,
+    playing: false,
+    speed: 850,
+    reel: false,
+    flipOverride: null,
+    timer: null,
+    _cacheId: null,
+    _cachePos: [],
+  };
+  function stopTheaterTimer() {
+    if (theaterState.timer) { clearTimeout(theaterState.timer); theaterState.timer = null; }
+    theaterState.playing = false;
+  }
   const playbookState = {
     cat: "all",
     fmt: "all",
@@ -96,6 +114,11 @@
   const engine = { status: "unknown", name: null, depth: 16, eval: null }; // eval = {fen, loading, data, error}
   const engineAvailable = () => typeof location !== "undefined" && /^https?:$/.test(location.protocol);
 
+  function rerenderEngineHost() {
+    if (currentPage === "trainer") renderTrainerPage();
+    else if (currentPage === "theater") renderTheaterPage();
+  }
+
   function probeEngine() {
     if (engine.status !== "unknown" || !engineAvailable()) return;
     engine.status = "probing";
@@ -103,21 +126,21 @@
       engine.status = d && d.ok ? "ok" : "off";
       if (d && d.name) engine.name = d.name;
       if (d && d.default_depth) engine.depth = d.default_depth;
-      if (currentPage === "trainer") renderTrainerPage();
+      rerenderEngineHost();
     }).catch(() => { engine.status = "off"; });
   }
 
   function analyzePosition(fen) {
     engine.eval = { fen, loading: true, data: null, error: null };
-    renderTrainerPage();
+    rerenderEngineHost();
     fetch(`/engine/analyze?fen=${encodeURIComponent(fen)}&depth=${engine.depth}`)
       .then((r) => r.json())
       .then((d) => {
         if (!d || !d.ok) engine.eval = { fen, loading: false, data: null, error: (d && d.reason) || "analysis failed" };
         else engine.eval = { fen, loading: false, data: d, error: null };
-        if (currentPage === "trainer") renderTrainerPage();
+        rerenderEngineHost();
       })
-      .catch((e) => { engine.eval = { fen, loading: false, data: null, error: String(e) }; if (currentPage === "trainer") renderTrainerPage(); });
+      .catch((e) => { engine.eval = { fen, loading: false, data: null, error: String(e) }; rerenderEngineHost(); });
   }
 
   function fmtEngineScore(score) {
@@ -191,6 +214,7 @@
   }
 
   function navigate(page) {
+    if (page !== "theater") stopTheaterTimer();
     currentPage = page;
     document.querySelectorAll("#main-nav .nav-item").forEach((b) => {
       b.classList.toggle("active", b.dataset.page === page);
@@ -205,6 +229,7 @@
     else if (currentPage === "playbook") renderPlaybookPage();
     else if (currentPage === "openings") renderOpeningsPage();
     else if (currentPage === "trainer") renderTrainerPage();
+    else if (currentPage === "theater") renderTheaterPage();
   }
 
   /* ==================== 1. OVERVIEW PAGE ==================== */
@@ -1734,6 +1759,369 @@
       });
     });
   }
+
+  /* ==================== 5. GAME THEATER & HALL OF FAME ==================== */
+  function getTheaterGames() {
+    const all = (highlights && highlights.games) ? highlights.games : [];
+    if (theaterState.cat === "all") return all;
+    return all.filter((g) => g.category === theaterState.cat);
+  }
+
+  function buildGamePositions(game) {
+    if (theaterState._cacheId === game.id && theaterState._cachePos.length) {
+      return theaterState._cachePos;
+    }
+    const g = new MiniChess();
+    const pos = [{ fen: g.fen(), lastMove: null }];
+    for (const san of game.moves) {
+      const m = g.moveSan(san);
+      if (!m) break;
+      pos.push({ fen: g.fen(), lastMove: { from: m.fromName, to: m.toName } });
+    }
+    theaterState._cacheId = game.id;
+    theaterState._cachePos = pos;
+    return pos;
+  }
+
+  function scheduleTheaterTick() {
+    if (theaterState.timer) { clearTimeout(theaterState.timer); theaterState.timer = null; }
+    if (!theaterState.playing || currentPage !== "theater") return;
+    const list = getTheaterGames();
+    const game = list[theaterState.idx];
+    if (!game) { stopTheaterTimer(); return; }
+    const maxPly = buildGamePositions(game).length - 1;
+
+    if (theaterState.ply < maxPly) {
+      theaterState.timer = setTimeout(() => {
+        if (!theaterState.playing || currentPage !== "theater") return;
+        theaterState.ply += 1;
+        renderTheaterPage();
+        scheduleTheaterTick();
+      }, theaterState.speed);
+    } else if (theaterState.reel && list.length > 1) {
+      theaterState.timer = setTimeout(() => {
+        if (!theaterState.playing || currentPage !== "theater") return;
+        theaterState.idx = (theaterState.idx + 1) % list.length;
+        theaterState.ply = 0;
+        theaterState.flipOverride = null;
+        renderTheaterPage();
+        scheduleTheaterTick();
+      }, 2400);
+    } else {
+      theaterState.playing = false;
+      renderTheaterPage();
+    }
+  }
+
+  function renderTheaterPage() {
+    const allGames = (highlights && highlights.games) ? highlights.games : [];
+    const list = getTheaterGames();
+    if (theaterState.idx >= list.length) theaterState.idx = 0;
+    const game = list[theaterState.idx] || null;
+    if (engine.status === "unknown") probeEngine();
+
+    const cats = [
+      ["all", `All (${allGames.length})`],
+      ["giants", "🏆 Giant Slayers"],
+      ["masterpieces", "💎 Masterpieces"],
+      ["sacrifices", "🔥 Sacrificial Mates"],
+      ["miniatures", "⚡ Miniatures"],
+      ["endgames", "♟️ Endgame Grinds"],
+      ["yearly", "📅 Through the Years"],
+    ];
+
+    if (!game) {
+      root.innerHTML = `<div class="card">No highlight games loaded. Run <code>scripts/extract_highlights.py</code> to generate them.</div>`;
+      return;
+    }
+
+    const positions = buildGamePositions(game);
+    const maxPly = positions.length - 1;
+    if (theaterState.ply > maxPly) theaterState.ply = maxPly;
+    if (theaterState.ply < 0) theaterState.ply = 0;
+    const cur = positions[theaterState.ply];
+    const flipped = (typeof theaterState.flipOverride === "boolean") ? theaterState.flipOverride : (game.color === "black");
+    const topPlayer = flipped
+      ? (game.color === "white" ? `saumitraphatak (${game.my_rating})` : `${game.opponent} (${game.opp_rating})`)
+      : (game.color === "white" ? `${game.opponent} (${game.opp_rating})` : `saumitraphatak (${game.my_rating})`);
+    const botPlayer = flipped
+      ? (game.color === "white" ? `${game.opponent} (${game.opp_rating})` : `saumitraphatak (${game.my_rating})`)
+      : (game.color === "white" ? `saumitraphatak (${game.my_rating})` : `${game.opponent} (${game.opp_rating})`);
+
+    const rows = [];
+    for (let i = 0; i < game.moves.length; i += 2) {
+      rows.push({ num: Math.floor(i / 2) + 1, wPly: i + 1, wSan: game.moves[i], bPly: i + 2, bSan: game.moves[i + 1] || null });
+    }
+
+    const curMoveNum = theaterState.ply === 0 ? 0 : Math.ceil(theaterState.ply / 2);
+    const arrows = [];
+    if (engine.eval && engine.eval.fen === cur.fen && engine.eval.data) {
+      const bm = (engine.eval.data.pv && engine.eval.data.pv[0]) || engine.eval.data.bestmove;
+      if (bm && bm.length >= 4) arrows.push({ from: bm.slice(0, 2), to: bm.slice(2, 4), color: "#38bdf8" });
+    }
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">🎬 Hall of Fame &amp; Game Theater</h1>
+          <p class="page-subtitle">
+            Watch your <strong>${allGames.length} greatest games</strong> from 2020–2026 replay live on the board — giant upsets, 97%+ accuracy clinics, sacrificial checkmates, and marathon endgames.
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="th-random">🎲 Random Highlight</button>
+          <button class="btn ${theaterState.reel ? "reel-on" : ""}" id="th-reel" title="Automatically play through games one after another">
+            🔁 Auto-Cycle Reel: ${theaterState.reel ? "ON" : "OFF"}
+          </button>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="seg-group" id="th-cat-seg" style="flex-wrap:wrap">
+          ${cats.map(([k, lbl]) => `
+            <button class="seg-btn ${theaterState.cat === k ? "active" : ""}" data-cat="${k}">${lbl}</button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="trainer-grid">
+        <div class="board-shell">
+          <div class="board-top-bar">
+            <span><strong>${esc(topPlayer)}</strong></span>
+            <span class="tag info" style="text-transform:uppercase">${esc(game.tc)} • ${game.year}</span>
+          </div>
+          <div id="theater-board"></div>
+          <div class="board-bottom-bar">
+            <span><strong>${esc(botPlayer)}</strong></span>
+            <span>
+              <button class="btn tiny" id="th-flip" title="Flip board">⇅ Flip</button>
+              Move ${curMoveNum} / ${game.full_moves}
+            </span>
+          </div>
+
+          <input type="range" class="theater-scrubber" id="th-scrubber" min="0" max="${maxPly}" value="${theaterState.ply}" aria-label="Scrub game moves" />
+
+          <div class="theater-controls">
+            <button class="btn tiny" id="th-start" title="Start">⏮</button>
+            <button class="btn tiny" id="th-prev" title="Previous move (←)">◀</button>
+            <button class="btn primary" id="th-play" title="Play / Pause (Space)">${theaterState.playing ? "⏸ Pause" : "▶ Play"}</button>
+            <button class="btn tiny" id="th-next" title="Next move (→)">▶</button>
+            <button class="btn tiny" id="th-end" title="Final position">⏭</button>
+            <button class="btn amber tiny" id="th-key" title="Jump to the decisive moment">⭐ Key Moment</button>
+            <select class="select-box" id="th-speed" aria-label="Playback speed" style="margin-left:auto;padding:5px 8px;font-size:12px">
+              <option value="1400" ${theaterState.speed === 1400 ? "selected" : ""}>0.5× Chill</option>
+              <option value="850" ${theaterState.speed === 850 ? "selected" : ""}>1× Normal</option>
+              <option value="500" ${theaterState.speed === 500 ? "selected" : ""}>1.5× Fast</option>
+              <option value="260" ${theaterState.speed === 260 ? "selected" : ""}>2.5× Blitz</option>
+            </select>
+          </div>
+
+          <div class="card-note" style="margin-top:8px">
+            Shortcuts: <span class="mono">Space</span> Play/Pause • <span class="mono">← / →</span> Step moves
+          </div>
+
+          ${engine.status === "ok" ? (() => {
+            const ev = engine.eval && engine.eval.fen === cur.fen ? engine.eval : null;
+            return `
+            <div class="engine-panel">
+              <div class="engine-row">
+                <span class="pv-label">🔎 Live engine</span>
+                <button class="btn tiny" id="th-analyze">Analyze position</button>
+                <span class="engine-name mono">${esc(engine.name || "Stockfish")}</span>
+              </div>
+              ${ev && ev.loading ? `<div class="engine-out mono">Analyzing at depth ${engine.depth}…</div>` : ""}
+              ${ev && ev.error ? `<div class="engine-out error">Engine error: ${esc(ev.error)}</div>` : ""}
+              ${ev && ev.data ? `
+                <div class="engine-out">
+                  <strong class="mono">${fmtEngineScore(ev.data.score)}</strong>
+                  at depth ${ev.data.depth ?? engine.depth} •
+                  best <strong class="mono">${esc(pvToSan(cur.fen, (ev.data.pv || []).slice(0, 1)) || ev.data.bestmove || "")}</strong><br/>
+                  <span style="color:var(--text-muted)">line: <span class="mono">${esc(pvToSan(cur.fen, ev.data.pv || []))}</span></span>
+                </div>` : ""}
+            </div>`;
+          })() : ""}
+        </div>
+
+        <div class="card" style="margin-bottom:0">
+          <div class="card-header" style="margin-bottom:10px">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <span class="tag good">${esc(game.cat_label)}</span>
+              <span class="tag warn">${esc(game.badge)}</span>
+              ${game.my_acc ? `<span class="tag info">${game.my_acc}% acc</span>` : ""}
+            </div>
+            <span class="card-note">Game ${theaterState.idx + 1} of ${list.length}</span>
+          </div>
+
+          <h2 style="font-size:17px;font-weight:700;margin-bottom:6px;line-height:1.3">${esc(game.headline)}</h2>
+          <div class="feedback-box info" style="margin-bottom:12px">${esc(game.story)}</div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-size:12.5px;color:var(--text-muted)">
+            <span><strong>${esc(game.eco)}</strong> • ${esc(game.opening)} • ${esc(game.date)}</span>
+            <a class="pill-link ${navigator.onLine ? "" : "disabled"}" id="th-game-link" href="${esc(game.url)}" target="_blank" rel="noopener"
+               style="padding:5px 10px;font-size:12px"
+               title="${navigator.onLine ? "Open this game on Chess.com" : "You're offline — reconnect to open Chess.com"}">Chess.com ↗</a>
+          </div>
+
+          <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px">
+            Moves (click any move to jump • gold border = key moment)
+          </div>
+          <div class="move-tape" id="th-move-tape">
+            ${rows.map((r) => `
+              <div class="move-num">${r.num}.</div>
+              <button class="move-btn ${theaterState.ply === r.wPly ? "active" : ""} ${game.key_ply === r.wPly ? "key-ply" : ""}" data-ply="${r.wPly}">${esc(r.wSan)}</button>
+              ${r.bSan ? `<button class="move-btn ${theaterState.ply === r.bPly ? "active" : ""} ${game.key_ply === r.bPly ? "key-ply" : ""}" data-ply="${r.bPly}">${esc(r.bSan)}</button>` : `<div></div>`}
+            `).join("")}
+          </div>
+
+          <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em">
+            Hall of Fame Queue (${list.length} games)
+          </div>
+          <div class="hof-list">
+            ${list.map((g, i) => `
+              <button class="hof-item ${i === theaterState.idx ? "active" : ""}" data-gidx="${i}">
+                <div style="min-width:0">
+                  <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.headline)}</div>
+                  <div style="font-size:11.5px;color:var(--text-dim)">${esc(g.date)} • ${g.tc.toUpperCase()} • ${g.my_rating} vs ${esc(g.opponent)} (${g.opp_rating}) • ${g.full_moves}m</div>
+                </div>
+                <span class="tag ${i === theaterState.idx ? "good" : "warn"}" style="white-space:nowrap">${esc(g.badge)}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+
+    ChessUI.renderBoard(document.getElementById("theater-board"), {
+      fen: cur.fen,
+      flipped,
+      lastMove: cur.lastMove,
+      arrows,
+    });
+
+    // Keep active move visible in tape
+    const activeMoveEl = root.querySelector("#th-move-tape .move-btn.active");
+    if (activeMoveEl) activeMoveEl.scrollIntoView({ block: "nearest" });
+
+    // Wire category filter
+    root.querySelectorAll("#th-cat-seg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        stopTheaterTimer();
+        theaterState.cat = b.dataset.cat;
+        theaterState.idx = 0;
+        theaterState.ply = 0;
+        theaterState.flipOverride = null;
+        renderTheaterPage();
+      });
+    });
+
+    // Wire playback controls
+    const setPly = (p) => {
+      stopTheaterTimer();
+      theaterState.ply = Math.max(0, Math.min(maxPly, p));
+      renderTheaterPage();
+    };
+    document.getElementById("th-start").addEventListener("click", () => setPly(0));
+    document.getElementById("th-prev").addEventListener("click", () => setPly(theaterState.ply - 1));
+    document.getElementById("th-next").addEventListener("click", () => setPly(theaterState.ply + 1));
+    document.getElementById("th-end").addEventListener("click", () => setPly(maxPly));
+    document.getElementById("th-key").addEventListener("click", () => setPly(Math.min(maxPly, game.key_ply || maxPly)));
+    document.getElementById("th-scrubber").addEventListener("input", (e) => setPly(parseInt(e.target.value, 10)));
+    document.getElementById("th-play").addEventListener("click", () => {
+      if (theaterState.playing) {
+        stopTheaterTimer();
+        renderTheaterPage();
+      } else {
+        if (theaterState.ply >= maxPly) theaterState.ply = 0;
+        theaterState.playing = true;
+        renderTheaterPage();
+        scheduleTheaterTick();
+      }
+    });
+    document.getElementById("th-speed").addEventListener("change", (e) => {
+      theaterState.speed = parseInt(e.target.value, 10);
+      if (theaterState.playing) scheduleTheaterTick();
+    });
+    document.getElementById("th-flip").addEventListener("click", () => {
+      theaterState.flipOverride = !flipped;
+      renderTheaterPage();
+    });
+    document.getElementById("th-reel").addEventListener("click", () => {
+      theaterState.reel = !theaterState.reel;
+      if (theaterState.reel && !theaterState.playing) {
+        if (theaterState.ply >= maxPly) theaterState.ply = 0;
+        theaterState.playing = true;
+        renderTheaterPage();
+        scheduleTheaterTick();
+      } else {
+        renderTheaterPage();
+      }
+    });
+    document.getElementById("th-random").addEventListener("click", () => {
+      stopTheaterTimer();
+      if (list.length > 1) {
+        let nextIdx = theaterState.idx;
+        while (nextIdx === theaterState.idx) nextIdx = Math.floor(Math.random() * list.length);
+        theaterState.idx = nextIdx;
+      }
+      theaterState.ply = 0;
+      theaterState.flipOverride = null;
+      theaterState.playing = true;
+      renderTheaterPage();
+      scheduleTheaterTick();
+    });
+
+    const thAnalyze = document.getElementById("th-analyze");
+    if (thAnalyze) thAnalyze.addEventListener("click", () => analyzePosition(cur.fen));
+
+    const thLink = document.getElementById("th-game-link");
+    if (thLink && !navigator.onLine) thLink.addEventListener("click", (e) => e.preventDefault());
+
+    root.querySelectorAll("#th-move-tape .move-btn").forEach((b) => {
+      b.addEventListener("click", () => setPly(parseInt(b.dataset.ply, 10)));
+    });
+    root.querySelectorAll(".hof-item").forEach((b) => {
+      b.addEventListener("click", () => {
+        stopTheaterTimer();
+        theaterState.idx = parseInt(b.dataset.gidx, 10);
+        theaterState.ply = 0;
+        theaterState.flipOverride = null;
+        renderTheaterPage();
+      });
+    });
+  }
+
+  // Keyboard shortcuts for Game Theater
+  document.addEventListener("keydown", (e) => {
+    if (currentPage !== "theater") return;
+    const tag = (e.target && e.target.tagName) || "";
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(tag)) return;
+    const list = getTheaterGames();
+    const game = list[theaterState.idx];
+    if (!game) return;
+    const maxPly = buildGamePositions(game).length - 1;
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (theaterState.playing) {
+        stopTheaterTimer();
+        renderTheaterPage();
+      } else {
+        if (theaterState.ply >= maxPly) theaterState.ply = 0;
+        theaterState.playing = true;
+        renderTheaterPage();
+        scheduleTheaterTick();
+      }
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      stopTheaterTimer();
+      theaterState.ply = Math.max(0, theaterState.ply - 1);
+      renderTheaterPage();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      stopTheaterTimer();
+      theaterState.ply = Math.min(maxPly, theaterState.ply + 1);
+      renderTheaterPage();
+    }
+  });
 
   // Initial render
   render();
