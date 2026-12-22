@@ -81,7 +81,7 @@
       const sans = parsePgnMoves(game.pgn);
       if (!sans.length) continue;
       const g = new MiniChess();
-      for (let i = 0; i < sans.length && i < 16; i++) {
+      for (let i = 0; i < sans.length && i < 24; i++) {
         const sideToMove = g.turn();
         const keyBefore = Bots.bookKey(g.fen());
         const m = g.moveSan(sans[i]);
@@ -116,9 +116,10 @@
     const rating = ratings.rapid || ratings.blitz || ratings.bullet || 1200;
 
     const arch = await jget(api(`/player/${lc(username)}/games/archives`));
-    const urls = (arch.archives || []).slice(-3);
+    const urls = (arch.archives || []);
     let games = [];
-    for (let i = urls.length - 1; i >= 0 && games.length < 120; i--) {
+    // Pull as many recent months as needed for a strong opening book (~1500 games, all time classes).
+    for (let i = urls.length - 1; i >= 0 && games.length < 1500; i--) {
       try { const d = await jget(urls[i]); games = games.concat(d.games || []); } catch (e) { /* skip month */ }
     }
     const { book, record, topOpenings, gamesUsed } = buildBook(games, username);
