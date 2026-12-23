@@ -489,8 +489,12 @@
     const top = scored[0].score;
 
     // 3) Realistic human tactical slip (NOT a uniform random legal move!)
-    // Picks a plausible alternative (high shallow eval or 2nd-6th candidate within Elo slip cap)
-    if (scored.length > 1 && Math.random() < (P.blunder || 0)) {
+    // Picks a plausible alternative (high shallow eval or 2nd-6th candidate within Elo slip cap).
+    // Phase-aware: humans slip more as the game goes on (complexity + clock), so the
+    // opening stays clean and errors cluster in the middlegame/endgame like a real player.
+    const fmNow = g.fullmove || 1;
+    const phaseMul = fmNow <= 8 ? 0.45 : (fmNow <= 24 ? 1.0 : 1.3);
+    if (scored.length > 1 && Math.random() < (P.blunder || 0) * phaseMul) {
       const maxSlip = P.maxSlipCp || 350;
       const plausible = scored.slice(1, 7).filter((s) => (top - s.score) <= maxSlip);
       const pool = plausible.length ? plausible : scored.slice(1, Math.min(4, scored.length));

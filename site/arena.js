@@ -55,7 +55,14 @@
     return body.split(/\s+/).filter((t) => t && /[a-hKQRBNO]/.test(t));
   }
 
-  // Build opening book (the player's own moves, <=24 plies) + Style DNA + W/L record + top openings.
+  // How deep the opening/early-middlegame book goes (plies = half-moves).
+  // Deeper = the bot replays the player's OWN moves for more of each game
+  // (real move-level mimicry) before the engine takes over. 40 plies = 20 moves,
+  // which covers the opening plus the early middlegame where a player's pet lines
+  // still recur across games and accumulate into weighted book entries.
+  const BOOK_PLIES = 40;
+
+  // Build opening book (the player's own moves, up to BOOK_PLIES) + Style DNA + W/L record + top openings.
   function buildBook(games, username) {
     const me = lc(username);
     const book = {};
@@ -84,7 +91,7 @@
       if (!sans.length) continue;
       styleGames.push({ color: myColor === "w" ? "white" : "black", moves: sans, result: outcome });
       const g = new MiniChess();
-      for (let i = 0; i < sans.length && i < 24; i++) {
+      for (let i = 0; i < sans.length && i < BOOK_PLIES; i++) {
         const sideToMove = g.turn();
         const keyBefore = Bots.bookKey(g.fen());
         const m = g.moveSan(sans[i]);
@@ -103,7 +110,7 @@
   }
 
   async function fetchProfile(username) {
-    const key = "cc_arena_v3_" + lc(username); // v3: deep book + Style DNA
+    const key = "cc_arena_v4_" + lc(username); // v4: deeper 40-ply book (stronger mimicry)
     try {
       const cached = JSON.parse(localStorage.getItem(key) || "null");
       if (cached && cached.style && Date.now() - cached._ts < 7 * 864e5) return cached;
@@ -122,8 +129,8 @@
     const arch = await jget(api(`/player/${lc(username)}/games/archives`));
     const urls = (arch.archives || []);
     let games = [];
-    // Pull as many recent months as needed for a strong opening book (~1500 games, all time classes).
-    for (let i = urls.length - 1; i >= 0 && games.length < 1500; i--) {
+    // Pull as many recent months as needed for a strong, deep book (~2500 games, all time classes).
+    for (let i = urls.length - 1; i >= 0 && games.length < 2500; i--) {
       try { const d = await jget(urls[i]); games = games.concat(d.games || []); } catch (e) { /* skip month */ }
     }
     const { book, record, topOpenings, gamesUsed, style } = buildBook(games, username);

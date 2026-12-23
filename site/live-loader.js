@@ -634,13 +634,15 @@
       const d = list.filter((g) => g.outcome === "draw").length;
       const l = list.length - w - d;
 
-      // Build deep opening book (up to 320 positions, 20 plies from up to 400 games of this year)
+      // Build deep opening/early-middlegame book (up to 600 positions, 40 plies from up
+      // to 500 games of this year) so the ghost replays the player's OWN moves for more
+      // of each game — stronger move-level mimicry before the engine takes over.
       const bookCounts = {};
-      const sample = list.slice(-400);
+      const sample = list.slice(-500);
       for (const g of sample) {
         try {
           const board = new MiniChess();
-          const maxPly = Math.min(20, g.moves.length);
+          const maxPly = Math.min(40, g.moves.length);
           for (let ply = 0; ply < maxPly; ply++) {
             const isMine = (ply % 2 === 0 && g.color === "white") || (ply % 2 === 1 && g.color === "black");
             const key = Bots.bookKey(board.fen());
@@ -661,7 +663,7 @@
           const sb = Object.values(b[1]).reduce((x, y) => x + y, 0);
           return sb - sa;
         })
-        .slice(0, 320);
+        .slice(0, 600);
       const book = Object.fromEntries(bookEntries);
       const style = Bots.extractStyle ? Bots.extractStyle(list) : undefined;
 
