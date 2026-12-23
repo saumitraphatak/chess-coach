@@ -647,7 +647,7 @@
             const mv = board.moveSan(g.moves[ply]);
             if (!mv) break;
             if (isMine) {
-              const uci = mv.fromName + mv.toName + (mv.promo || "");
+              const uci = mv.fromName + mv.toName + (mv.promotion || "");
               bookCounts[key] = bookCounts[key] || {};
               bookCounts[key][uci] = (bookCounts[key][uci] || 0) + 1;
             }
@@ -713,7 +713,7 @@
         const mv = board.moveSan(lastSan);
         if (!mv || !board.isCheckmate()) continue;
 
-        const uci = mv.fromName + mv.toName + (mv.promo || "");
+        const uci = mv.fromName + mv.toName + (mv.promotion || "");
         const motif = lastSan.startsWith("Q") ? "Queen Checkmate"
           : lastSan.startsWith("R") ? "Rook / Back-Rank Mate"
           : lastSan.startsWith("N") ? "Knight Checkmate"

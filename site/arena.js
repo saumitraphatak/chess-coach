@@ -188,8 +188,42 @@
     return { table, games };
   }
 
+  function clearGhostIds(oldIds, newIds) {
+    const oldSet = new Set((oldIds || []).map(lc));
+    if (!oldSet.size) return;
+    oldSet.forEach((id) => {
+      delete S.profiles[id];
+      delete S.status[id];
+    });
+    const usingOld = S.usernames.some((u) => oldSet.has(lc(u)));
+    if (usingOld) {
+      stopTimer();
+      S.running = false;
+      S.match = null;
+      S.gi = 0;
+      S.results = [];
+      if (newIds && newIds.length >= 2) {
+        S.usernames = newIds.slice();
+        S.schedule = scheduleRR(S.usernames.length);
+        S.standings = emptyStandings();
+        S.built = true;
+      } else {
+        S.usernames = DEFAULT_LINEUP.slice();
+        S.built = false;
+      }
+    }
+    if (P.user && oldSet.has(lc(P.user))) {
+      P.user = ""; P.profile = null; P.bot = null; P.game = null;
+      P.moves = []; P.sel = null; P.dests = []; P.lastMove = null;
+      P.over = false; P.result = null; P.reason = null; P.pendingPromo = null;
+      P.thinking = false; P.status = ""; P.error = ""; P.lastReason = null;
+      P.recentKeys = []; P.bookHits = 0; P.styleHits = 0;
+    }
+  }
+
   window.ChessArena = {
     render, renderPlay, buildBook, scheduleRR, simulate, parsePgnMoves,
+    clearGhostIds,
     _state: S,
   };
 

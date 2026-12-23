@@ -31,11 +31,17 @@
   }
 
   // Register Ghost Bots into ChessArena so they also appear in Play a Bot & Bot Arena
+  let _registeredGhostIds = [];
   function registerGhosts() {
     const X = getX();
-    if (window.ChessArena && window.ChessArena._state && Array.isArray(X.ghosts)) {
+    const newGhosts = Array.isArray(X.ghosts) ? X.ghosts : [];
+    const newIds = newGhosts.map((gh) => gh.id);
+    if (window.ChessArena && window.ChessArena._state) {
+      if (window.ChessArena.clearGhostIds && _registeredGhostIds.length) {
+        window.ChessArena.clearGhostIds(_registeredGhostIds, newIds);
+      }
       const st = window.ChessArena._state;
-      X.ghosts.forEach((gh) => {
+      newGhosts.forEach((gh) => {
         st.profiles[gh.id] = {
           username: gh.id,
           display: gh.name,
@@ -52,6 +58,7 @@
         };
         st.status[gh.id] = "ok";
       });
+      _registeredGhostIds = newIds;
     }
   }
   registerGhosts();
@@ -138,10 +145,10 @@
         <div>
           <h1 class="page-title">👻 Play Your Own Ghost</h1>
           <p class="page-subtitle">
-            Face era-specific bots built from <strong>your deep Chess.com opening books, Style DNA (aggression, castling, trade appetite), &amp; Elo-calibrated calculation</strong> (2021–2026).
+            Face era-specific bots built from <strong>your deep Chess.com opening books, Style DNA (aggression, castling, trade appetite), &amp; Elo-calibrated calculation</strong>${ghosts.length ? ` (${ghosts[0].year}${ghosts.length > 1 ? `–${ghosts[ghosts.length - 1].year}` : ""})` : ""}.
           </p>
         </div>
-        <button class="btn amber" id="gh-arena-pit">🏟️ Pit All 4 Ghosts in Bot Arena →</button>
+        <button class="btn amber" id="gh-arena-pit">🏟️ Pit All ${ghosts.length} Ghosts in Bot Arena →</button>
       </div>
 
       <div class="ghost-grid">
@@ -400,6 +407,14 @@
   }
 
   /* ==================== 2. FIND YOUR OWN BRILLIANCE ==================== */
+  function brilStorageKey() {
+    const u = getUser().toLowerCase();
+    return u === "saumitraphatak" ? "cc_brilliance_solved" : `cc_brilliance_solved_${u}`;
+  }
+  function loadBrilSolved() {
+    try { return new Set(JSON.parse(localStorage.getItem(brilStorageKey()) || "[]")); }
+    catch (e) { return new Set(); }
+  }
   const brilState = {
     motif: "all",
     idx: 0,
@@ -410,9 +425,9 @@
     pvIndex: 0,
     pendingPromo: null,
     flipOverride: null,
-    solved: new Set(JSON.parse(localStorage.getItem("cc_brilliance_solved") || "[]")),
+    solved: loadBrilSolved(),
   };
-  function saveBril() { localStorage.setItem("cc_brilliance_solved", JSON.stringify([...brilState.solved])); }
+  function saveBril() { localStorage.setItem(brilStorageKey(), JSON.stringify([...brilState.solved])); }
   function resetBrilMove() {
     brilState.selectedSq = null; brilState.hintSq = null; brilState.revealed = false;
     brilState.feedback = null; brilState.pvIndex = 0; brilState.pendingPromo = null; brilState.flipOverride = null;
@@ -477,7 +492,7 @@
             <div class="card-header">
               <div>
                 <span class="tag warn">${esc(pz.motif)}</span>
-                <span class="tag good" style="margin-left:6px">SF19: ${esc(pz.eval_str)}</span>
+                <span class="tag good" style="margin-left:6px">${isBrowser ? esc(pz.eval_str) : `SF19: ${esc(pz.eval_str)}`}</span>
                 ${brilState.solved.has(pz.id) ? `<span class="tag good" style="margin-left:6px">✨ Nailed It</span>` : ""}
               </div>
               <span class="card-note">#${brilState.idx + 1} of ${list.length}</span>
@@ -560,7 +575,9 @@
         brilState.revealed = true; brilState.pvIndex = 1;
         brilState.feedback = {
           type: "success",
-          html: `<strong>✨ Brilliant! ${esc(pz.best_san)}!!</strong> — You matched both Past You (${pz.date}) and Stockfish 19 (${esc(pz.eval_str)})! Step through the finish with ▶.`,
+          html: isBrowser
+            ? `<strong>✨ Brilliant! ${esc(pz.best_san)}!!</strong> — You matched Past You's winning checkmate (${pz.date}, ${esc(pz.eval_str)})! Step through the finish with ▶.`
+            : `<strong>✨ Brilliant! ${esc(pz.best_san)}!!</strong> — You matched both Past You (${pz.date}) and Stockfish 19 (${esc(pz.eval_str)})! Step through the finish with ▶.`,
         };
       } else {
         let san = attempt4;
@@ -607,7 +624,7 @@
     const rBtn = document.getElementById("br-reveal");
     if (rBtn) rBtn.addEventListener("click", () => {
       brilState.revealed = true; brilState.pvIndex = 0;
-      brilState.feedback = { type: "info", html: `<strong>✨ Past You played <span class="mono">${esc(pz.best_san)}!!</span></strong> (SF19: ${esc(pz.eval_str)}). Continuation: <span class="mono">${esc(pz.pv_san.join(" "))}</span>.` };
+      brilState.feedback = { type: "info", html: `<strong>✨ Past You played <span class="mono">${esc(pz.best_san)}!!</span></strong> (${isBrowser ? esc(pz.eval_str) : `SF19: ${esc(pz.eval_str)}`}). Continuation: <span class="mono">${esc(pz.pv_san.join(" "))}</span>.` };
       renderBrilliancePage(root);
     });
     const ps = document.getElementById("br-pv-start"), pp = document.getElementById("br-pv-prev"), pn = document.getElementById("br-pv-next");
@@ -673,6 +690,12 @@
     if (!dna) { root.innerHTML = `<div class="card">Chess DNA data not found.</div>`; return; }
 
     const years = Object.keys(dna.radar);
+    const numYears = years.filter((y) => y !== "all").sort();
+    const yrSpan = numYears.length ? ` (${numYears[0]}${numYears.length > 1 ? `–${numYears[numYears.length - 1]}` : ""})` : "";
+    const isBrowser = !!(window.CHESS_DATA && window.CHESS_DATA.stockfish && window.CHESS_DATA.stockfish.browser_mode);
+    if (dnaState.compareYear !== "none" && !dna.radar[dnaState.compareYear]) {
+      dnaState.compareYear = numYears[0] || "none";
+    }
     const prim = dna.radar[dnaState.year] || dna.radar.all;
     const comp = (dnaState.compareYear && dnaState.compareYear !== "none" && dnaState.compareYear !== dnaState.year)
       ? dna.radar[dnaState.compareYear] : null;
@@ -681,8 +704,9 @@
       mate_delivered: { label: "👑 Checkmates Delivered", color: [16, 185, 129], desc: "Opponent king square where you delivered checkmate across all loaded games." },
       mate_suffered:  { label: "💀 Checkmates Suffered", color: [244, 63, 94], desc: "Your king square when you got checkmated." },
       captures_made:  { label: "⚔️ Capture Hotspots", color: [56, 189, 248], desc: `Squares where you captured pieces most (sampled across ${dna.sampled_games.toLocaleString()} games).` },
-      blunder_squares:{ label: "🚨 Blunder Squares (SF19)", color: [245, 158, 11], desc: "Destination squares of your Stockfish 19 flagged blunders." },
+      ...(isBrowser ? {} : { blunder_squares: { label: "🚨 Blunder Squares (SF19)", color: [245, 158, 11], desc: "Destination squares of your Stockfish 19 flagged blunders." } }),
     };
+    if (!mapMeta[dnaState.mapKey]) dnaState.mapKey = "mate_delivered";
     const curMap = dna.heatmaps[dnaState.mapKey] || [];
     const curMeta = mapMeta[dnaState.mapKey];
     const maxVal = Math.max(...curMap, 1);
@@ -718,7 +742,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">🧬 Chess DNA &amp; 8×8 Board Heatmaps</h1>
-          <p class="page-subtitle">Your playing style fingerprint (2020–2026) and spatial heatmaps showing where your battles are won and lost on the 64 squares.</p>
+          <p class="page-subtitle">Your playing style fingerprint${yrSpan} and spatial heatmaps showing where your battles are won and lost on the 64 squares.</p>
         </div>
       </div>
 
@@ -738,11 +762,17 @@
           <div class="kpi-value mono" style="color:var(--sky)">${dna.highlights.top_capture_sq.square.toUpperCase()}</div>
           <div class="kpi-sub">${dna.highlights.top_capture_sq.count.toLocaleString()} captures on ${dna.highlights.top_capture_sq.square}</div>
         </div>
+        ${isBrowser ? `
+        <div class="kpi-card">
+          <div class="kpi-label">Games Sampled</div>
+          <div class="kpi-value" style="color:var(--amber)">${dna.sampled_games.toLocaleString()}</div>
+          <div class="kpi-sub">Live spatial scan in browser</div>
+        </div>` : `
         <div class="kpi-card">
           <div class="kpi-label">Top Blunder Square (SF19)</div>
           <div class="kpi-value" style="color:var(--amber)">${dna.highlights.top_blunder_sq.square.toUpperCase()}</div>
           <div class="kpi-sub">${dna.highlights.top_blunder_sq.count} blunders landed on ${dna.highlights.top_blunder_sq.square}</div>
-        </div>
+        </div>`}
       </div>
 
       <div class="grid-2">
@@ -1226,6 +1256,7 @@
     ghostState.game = null; ghostState.bot = null; ghostState.ghostObj = null;
     ghostState.moves = []; ghostState.sel = null; ghostState.dests = []; ghostState.lastMove = null; ghostState.over = false;
     brilState.motif = "all"; brilState.idx = 0; resetBrilMove();
+    brilState.solved = loadBrilSolved();
     const dnaYears = Object.keys((getX().dna && getX().dna.radar) || {}).filter((k) => k !== "all");
     dnaState.year = "all"; dnaState.compareYear = dnaYears[0] || "none"; dnaState.mapKey = "mate_delivered";
     rivalState.tab = "most_played"; rivalState.search = ""; rivalState.replayGame = null; rivalState.ply = 0;

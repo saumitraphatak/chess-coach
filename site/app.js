@@ -81,7 +81,9 @@
     committed: new Set(JSON.parse(localStorage.getItem("cc_playbook_committed") || "[]")),
   };
   function savePlaybook() {
-    localStorage.setItem("cc_playbook_committed", JSON.stringify([...playbookState.committed]));
+    const uname = (full.username || "saumitraphatak").toLowerCase();
+    const key = uname === defaultBundle.username.toLowerCase() ? "cc_playbook_committed" : `cc_playbook_committed_${uname}`;
+    localStorage.setItem(key, JSON.stringify([...playbookState.committed]));
   }
   // ---- Puzzle progress (persistent) + spaced repetition (Leitner) ----
   // progress[id] = { solved, attempts, wrong, firstTry, box, lastSeen, due }
@@ -848,11 +850,17 @@
           <div class="kpi-value">${f.recent_100.win_rate}%</div>
           <div class="kpi-sub">${f.recent_100.wins}W – ${f.recent_100.draws}D – ${f.recent_100.losses}L</div>
         </div>
+        ${stockfish.browser_mode ? `
+        <div class="kpi-card">
+          <div class="kpi-label">Avg Game Length</div>
+          <div class="kpi-value">${f.avg_moves.all}m</div>
+          <div class="kpi-sub">Wins: ${f.avg_moves.win}m • Losses: ${f.avg_moves.loss}m</div>
+        </div>` : `
         <div class="kpi-card">
           <div class="kpi-label">Stockfish 19 ACPL</div>
           <div class="kpi-value">${sf.acpl}</div>
           <div class="kpi-sub">${sf.blunders_per_game} blunders • ${sf.mistakes_per_game} mistakes / game</div>
-        </div>
+        </div>`}
         <div class="kpi-card">
           <div class="kpi-label">Chess.com Accuracy</div>
           <div class="kpi-value">${f.accuracy.avg ?? "—"}%</div>
@@ -1384,8 +1392,8 @@
       </div>
 
       ${stockfish.browser_mode ? `
-      <div class="card" style="padding:14px 18px;margin-bottom:18px;border-left:3px solid var(--accent, #7aa2f7)">
-        <strong>Live profile</strong> — these rules are mined from your real games (openings, results, activity, color splits). The tactical-motif and ACPL figures shown in some rules below come from the offline Stockfish 19 audit, which runs only on the default profile, so treat those specific numbers as illustrative.
+      <div class="card" style="padding:14px 18px;margin-bottom:18px;border-left:3px solid var(--accent, #d4a853)">
+        <strong>Live profile (@${esc(full.username)})</strong> — all 12 rules below are generated from your loaded Chess.com games (openings, win/loss splits, tilt curves, castling, and clock stats). Deep Stockfish 19 tactical-motif puzzles require running Stockfish locally.
       </div>` : ""}
 
       <div class="card" style="padding:14px 18px;margin-bottom:18px">
@@ -2717,6 +2725,11 @@
   });
 
   /* ==================== LIVE PLAYER SWITCHER ==================== */
+  function playbookStorageKey() {
+    const uname = (full.username || "saumitraphatak").toLowerCase();
+    return uname === defaultBundle.username.toLowerCase() ? "cc_playbook_committed" : `cc_playbook_committed_${uname}`;
+  }
+
   function applyProfile(bundle) {
     stopTheaterTimer();
     window.CHESS_DATA = bundle.data;
@@ -2728,11 +2741,20 @@
     activity = bundle.activity;
     isDefaultProfile = !!bundle.isDefault;
 
+    overviewState.heatFmt = "overall";
     theaterState.cat = "all"; theaterState.idx = 0; theaterState.ply = 0;
     theaterState._cacheId = null; theaterState._cachePos = []; theaterState.flipOverride = null;
     trainerState.fmt = "all"; trainerState.motif = "all"; trainerState.phase = "all"; trainerState.status = "all"; trainerState.currentIdx = 0;
+    trainerState.flipOverride = null;
+    session.attempts = 0; session.solved = 0; session.firstTry = 0; session.streak = 0; session.bestStreak = 0;
+    engine.eval = null;
     resetPuzzleInteraction();
+    openingsState.fmt = "overall"; openingsState.color = "white"; openingsState.mode = "most_played";
     openingsState.search = ""; openingsState.sortKey = null;
+    playbookState.cat = "all"; playbookState.fmt = "all";
+    try {
+      playbookState.committed = new Set(JSON.parse(localStorage.getItem(playbookStorageKey()) || "[]"));
+    } catch (e) { playbookState.committed = new Set(); }
     if (window.ChessExtras && window.ChessExtras.resetState) window.ChessExtras.resetState();
     if (window.ChessCoachChat && window.ChessCoachChat.resetState) window.ChessCoachChat.resetState();
     syncSidebarAndSwitcher();
