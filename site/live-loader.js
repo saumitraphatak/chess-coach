@@ -634,13 +634,13 @@
       const d = list.filter((g) => g.outcome === "draw").length;
       const l = list.length - w - d;
 
-      // Build opening book (up to 160 positions from up to 250 games of this year)
+      // Build deep opening book (up to 320 positions, 20 plies from up to 400 games of this year)
       const bookCounts = {};
-      const sample = list.slice(-250);
+      const sample = list.slice(-400);
       for (const g of sample) {
         try {
           const board = new MiniChess();
-          const maxPly = Math.min(14, g.moves.length);
+          const maxPly = Math.min(20, g.moves.length);
           for (let ply = 0; ply < maxPly; ply++) {
             const isMine = (ply % 2 === 0 && g.color === "white") || (ply % 2 === 1 && g.color === "black");
             const key = Bots.bookKey(board.fen());
@@ -655,10 +655,15 @@
         } catch (e) { /* skip malformed game */ }
       }
       const bookEntries = Object.entries(bookCounts)
-        .map(([k, mvs]) => [k, Object.entries(mvs).sort((a, b) => b[1] - a[1]).slice(0, 4)])
-        .sort((a, b) => b[1][0][1] - a[1][0][1])
-        .slice(0, 160);
+        .map(([k, mvs]) => [k, Object.fromEntries(Object.entries(mvs).sort((a, b) => b[1] - a[1]).slice(0, 4))])
+        .sort((a, b) => {
+          const sa = Object.values(a[1]).reduce((x, y) => x + y, 0);
+          const sb = Object.values(b[1]).reduce((x, y) => x + y, 0);
+          return sb - sa;
+        })
+        .slice(0, 320);
       const book = Object.fromEntries(bookEntries);
+      const style = Bots.extractStyle ? Bots.extractStyle(list) : undefined;
 
       const opCounts = {};
       list.forEach((g) => { opCounts[g.opening] = (opCounts[g.opening] || 0) + 1; });
@@ -681,6 +686,7 @@
         topOpenings: topOps,
         bookPositions: bookEntries.length,
         params: Bots.paramsForRating(rating),
+        style,
         book,
       };
     });

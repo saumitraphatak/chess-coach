@@ -55,12 +55,13 @@
     return body.split(/\s+/).filter((t) => t && /[a-hKQRBNO]/.test(t));
   }
 
-  // Build opening book (the player's own moves, <=16 plies) + W/L record + top openings.
+  // Build opening book (the player's own moves, <=24 plies) + Style DNA + W/L record + top openings.
   function buildBook(games, username) {
     const me = lc(username);
     const book = {};
     const record = { w: 0, l: 0, d: 0 };
     const openings = {};
+    const styleGames = [];
     let used = 0;
     for (const game of games) {
       const tc = game.time_class;
@@ -72,14 +73,16 @@
       const myColor = amWhite ? "w" : "b";
       // record
       const myRes = (amWhite ? white.result : black.result);
-      if (myRes === "win") record.w++;
-      else if (["agreed", "repetition", "stalemate", "insufficient", "timevsinsufficient", "50move"].includes(myRes)) record.d++;
+      let outcome = "loss";
+      if (myRes === "win") { record.w++; outcome = "win"; }
+      else if (["agreed", "repetition", "stalemate", "insufficient", "timevsinsufficient", "50move"].includes(myRes)) { record.d++; outcome = "draw"; }
       else record.l++;
       // opening name from eco url
       if (game.eco) { const nm = decodeURIComponent(game.eco.split("/").pop() || "").replace(/-/g, " ").replace(/\d.*$/, "").trim(); if (nm) openings[nm] = (openings[nm] || 0) + 1; }
-      // book
+      // book + style sample
       const sans = parsePgnMoves(game.pgn);
       if (!sans.length) continue;
+      styleGames.push({ color: myColor === "w" ? "white" : "black", moves: sans, result: outcome });
       const g = new MiniChess();
       for (let i = 0; i < sans.length && i < 24; i++) {
         const sideToMove = g.turn();
@@ -95,14 +98,15 @@
       used++;
     }
     const topOpenings = Object.entries(openings).sort((a, b) => b[1] - a[1]).slice(0, 3).map((x) => x[0]);
-    return { book, record, topOpenings, gamesUsed: used };
+    const style = Bots.extractStyle ? Bots.extractStyle(styleGames) : null;
+    return { book, record, topOpenings, gamesUsed: used, style };
   }
 
   async function fetchProfile(username) {
-    const key = "cc_arena_v2_" + lc(username); // v2: deep book, all time classes
+    const key = "cc_arena_v3_" + lc(username); // v3: deep book + Style DNA
     try {
       const cached = JSON.parse(localStorage.getItem(key) || "null");
-      if (cached && Date.now() - cached._ts < 7 * 864e5) return cached;
+      if (cached && cached.style && Date.now() - cached._ts < 7 * 864e5) return cached;
     } catch (e) { /* ignore */ }
 
     const stats = await jget(api(`/player/${lc(username)}/stats`));
@@ -122,10 +126,10 @@
     for (let i = urls.length - 1; i >= 0 && games.length < 1500; i--) {
       try { const d = await jget(urls[i]); games = games.concat(d.games || []); } catch (e) { /* skip month */ }
     }
-    const { book, record, topOpenings, gamesUsed } = buildBook(games, username);
+    const { book, record, topOpenings, gamesUsed, style } = buildBook(games, username);
     const profile = {
       username: lc(username), display: prof.name || username, flag: flagFromUrl(prof.country),
-      rating, ratings, book, record, topOpenings, gamesUsed, _ts: Date.now(),
+      rating, ratings, book, record, topOpenings, gamesUsed, style, _ts: Date.now(),
     };
     try { localStorage.setItem(key, JSON.stringify(profile)); } catch (e) { /* quota */ }
     return profile;
@@ -235,7 +239,10 @@
       const p = S.profiles[lc(u)];
       if (!p) return "";
       const tier = Bots.strengthFor(p.rating);
-      const star = tier.depth >= 2 && tier.blunder <= 0.05 ? "★★★" : tier.depth >= 2 ? "★★" : "★";
+      const star = tier.depth >= 3 ? "★★★★" : tier.depth >= 2 && tier.blunder <= 0.05 ? "★★★" : tier.depth >= 2 ? "★★" : "★";
+      const archetype = (p.style && p.style.archetype) || "Balanced Tactician";
+      const pills = Bots.describeStyle ? Bots.describeStyle(p.style) : [];
+      const bookSize = p.book ? Object.keys(p.book).length : 0;
       return `
         <div class="fmt-card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -243,7 +250,11 @@
             <span class="tag info">${p.rating}</span>
           </div>
           <div class="card-note">@${esc(p.username)} • ${p.record.w}W/${p.record.l}L/${p.record.d}D · ${p.gamesUsed} games</div>
-          <div style="margin:6px 0;font-size:12px">Strength ${star}</div>
+          <div style="margin:6px 0;font-size:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <span class="tag warn">🎭 ${esc(archetype)}</span>
+            <span style="color:var(--text-muted)">${star} • ${bookSize} book pos</span>
+          </div>
+          ${pills.length ? `<div class="style-pills" style="margin-bottom:6px">${pills.slice(0, 3).map((t) => `<span class="style-pill">${esc(t.label)}</span>`).join("")}</div>` : ""}
           <div style="font-size:12px;color:var(--text-muted)">${(p.topOpenings || []).slice(0, 3).map(esc).join(" • ") || "—"}</div>
         </div>`;
     }).join("")}</div>`;
@@ -440,7 +451,7 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
   /* ======================= PLAY A FRIEND'S BOT ======================= */
-  const P = { user: "", myColor: "w", profile: null, bot: null, game: null, sel: null, dests: [], moves: [], lastMove: null, over: false, result: null, reason: null, pendingPromo: null, thinking: false, status: "", error: "" };
+  const P = { user: "", myColor: "w", profile: null, bot: null, game: null, sel: null, dests: [], moves: [], lastMove: null, over: false, result: null, reason: null, pendingPromo: null, thinking: false, status: "", error: "", lastReason: null, recentKeys: [], bookHits: 0, styleHits: 0 };
   let PROOT = null;
 
   function renderPlay(root) {
@@ -449,6 +460,12 @@
     const active = !!P.game;
     const isHumanTurn = active && !P.over && !P.thinking && P.game.turn() === P.myColor;
     const botName = P.profile ? (P.profile.display || P.profile.username) : "bot";
+    const archetype = (P.profile && P.profile.style && P.profile.style.archetype) || "Balanced Tactician";
+    const stylePills = (P.profile && Bots.describeStyle) ? Bots.describeStyle(P.profile.style) : [];
+    const cap = active && ChessUI && ChessUI.materialDiff ? ChessUI.materialDiff(P.game.fen()) : null;
+    const flipped = P.myColor === "b";
+    const topCapHtml = cap && ChessUI.renderCapturedHtml ? (flipped ? ChessUI.renderCapturedHtml(cap.byBlack, cap.blackAdv) : ChessUI.renderCapturedHtml(cap.byWhite, cap.whiteAdv)) : "";
+    const botCapHtml = cap && ChessUI.renderCapturedHtml ? (flipped ? ChessUI.renderCapturedHtml(cap.byWhite, cap.whiteAdv) : ChessUI.renderCapturedHtml(cap.byBlack, cap.blackAdv)) : "";
 
     let statusHtml = "";
     if (active) {
@@ -461,10 +478,19 @@
       else statusHtml = `<div class="feedback-box">Your move (${P.myColor === "w" ? "White" : "Black"}).</div>`;
     }
 
+    let teleHtml = "";
+    if (active && P.lastReason) {
+      const r = P.lastReason;
+      const icon = r.source === "book" ? "📖" : r.source === "style" ? "🎭" : r.source === "slip" ? "💨" : "⚔️";
+      const label = r.source === "book" ? "Real Opening Book" : r.source === "style" ? "Style Impersonation" : r.source === "slip" ? "Human Slip" : "Tactical Calculation";
+      const cls = r.source === "book" ? "good" : r.source === "style" ? "warn" : r.source === "slip" ? "bad" : "info";
+      teleHtml = `<div class="telemetry-badge"><span class="tag ${cls}">${icon} ${label}</span> <span style="color:var(--text-muted)">${esc(r.detail || "")}</span></div>`;
+    }
+
     root.innerHTML = `
       <div class="page-header"><div>
         <h1 class="page-title">♟️ Play a Friend's Bot</h1>
-        <p class="page-subtitle">Face a bot modelled on a friend's real Chess.com games — their openings, roughly their strength. The game they never agreed to play. 😄</p>
+        <p class="page-subtitle">Face a bot modelled on a friend's real Chess.com games — their opening book, Style DNA (aggression, castling, trade appetite), and rating strength.</p>
       </div></div>
 
       <div class="card">
@@ -484,8 +510,15 @@
       ${active ? `
         <div class="grid-2" style="align-items:start">
           <div class="card board-shell">
-            <div class="board-top-bar"><span><strong>${esc(botName)}</strong>'s bot ${P.profile ? "(" + P.profile.rating + ")" : ""}</span><span class="tag info">${P.myColor === "w" ? "You: White" : "You: Black"}</span></div>
+            <div class="board-top-bar">
+              <span><strong>${esc(botName)}</strong>'s bot ${P.profile ? "(" + P.profile.rating + ")" : ""}</span>
+              <span class="cap-strip">${topCapHtml}</span>
+            </div>
             <div id="play-board"></div>
+            <div class="board-bottom-bar">
+              <span><strong>You</strong> (${P.myColor === "w" ? "White" : "Black"})</span>
+              <span class="cap-strip">${botCapHtml}</span>
+            </div>
             <div class="arena-controls">
               <button class="btn" id="play-new">New game</button>
               <button class="btn tiny" id="play-flip">⇅ Flip</button>
@@ -494,6 +527,15 @@
           </div>
           <div class="card">
             ${statusHtml}
+            ${teleHtml}
+            ${P.profile ? `
+              <div class="style-dna-mini">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+                  <span style="font-size:12px;font-weight:700;color:var(--amber)">🎭 ${esc(archetype)}</span>
+                  <span class="card-note">📖 ${P.bookHits} book · 🎭 ${P.styleHits} style</span>
+                </div>
+                <div class="style-pills">${stylePills.map((t) => `<span class="style-pill">${esc(t.label)}</span>`).join("")}</div>
+              </div>` : ""}
             ${P.pendingPromo ? `<div class="feedback-box info"><strong>Promote to:</strong><div class="promo-row">${["q", "r", "b", "n"].map((pp) => `<button class="btn promo-btn" data-promo="${pp}">${({ q: "♛ Queen", r: "♜ Rook", b: "♝ Bishop", n: "♞ Knight" }[pp])}</button>`).join("")}</div></div>` : ""}
             <div style="margin-top:10px;font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em">Moves</div>
             <div class="arena-movelist mono" id="play-moves"></div>
@@ -511,8 +553,9 @@
       P.profile = profile; P.bot = botFor(profile); P.user = profile.username;
       P.game = new MiniChess(); P.moves = []; P.sel = null; P.dests = []; P.lastMove = null;
       P.over = false; P.result = null; P.reason = null; P.pendingPromo = null; P.thinking = false; P.status = "";
+      P.lastReason = null; P.recentKeys = [Bots.bookKey(P.game.fen())]; P.bookHits = 0; P.styleHits = 0;
       renderPlay(PROOT);
-      if (P.game.turn() !== P.myColor) { P.thinking = true; renderPlay(PROOT); setTimeout(botReply, 450); }
+      if (P.game.turn() !== P.myColor) { P.thinking = true; renderPlay(PROOT); setTimeout(botReply, 350); }
     };
     if (S.profiles[lc(name)]) return go(S.profiles[lc(name)]);
     fetchProfile(name).then(go).catch((e) => { P.status = ""; P.error = "Couldn't load '" + name + "' (" + (e.message || "failed") + "). Check spelling / public profile."; renderPlay(PROOT); });
@@ -528,20 +571,29 @@
 
   function applyHuman(from, to, promo) {
     const applied = P.game.move(from + to + (promo || ""));
-    P.moves.push({ san: applied ? applied.san : from + to, uci: from + to + (promo || "") });
+    const san = applied ? applied.san : from + to;
+    P.moves.push({ san, uci: from + to + (promo || "") });
+    P.recentKeys.push(Bots.bookKey(P.game.fen()));
     P.lastMove = { from, to }; P.sel = null; P.dests = []; P.pendingPromo = null;
+    if (ChessUI && ChessUI.playSound) ChessUI.playSound(ChessUI.soundForSan(san));
     if (checkOver()) return renderPlay(PROOT);
     P.thinking = true; renderPlay(PROOT);
-    setTimeout(botReply, 450);
+    setTimeout(botReply, 350);
   }
 
   function botReply() {
     if (P.over || !P.game) return;
-    const mv = window.ChessBots.chooseMove(P.game, P.bot);
+    const mv = window.ChessBots.chooseMove(P.game, P.bot, { recentKeys: P.recentKeys });
     if (!mv) { checkOver(); P.thinking = false; return renderPlay(PROOT); }
     const applied = P.game.move(mv);
-    P.moves.push({ san: applied ? applied.san : "", uci: mv.from + mv.to + (mv.promotion || "") });
+    const san = applied ? applied.san : "";
+    P.moves.push({ san, uci: mv.from + mv.to + (mv.promotion || "") });
+    P.recentKeys.push(Bots.bookKey(P.game.fen()));
     P.lastMove = { from: mv.from, to: mv.to }; P.thinking = false;
+    P.lastReason = { source: mv.source || "tactic", detail: mv.detail || "" };
+    if (mv.source === "book") P.bookHits++;
+    if (mv.source === "style") P.styleHits++;
+    if (ChessUI && ChessUI.playSound) ChessUI.playSound(ChessUI.soundForSan(san));
     checkOver(); renderPlay(PROOT);
   }
 

@@ -65,6 +65,7 @@
     playing: false,
     speed: 850,
     reel: false,
+    cinema: false,
     flipOverride: null,
     timer: null,
     _cacheId: null,
@@ -2150,20 +2151,189 @@
     return all.filter((g) => g.category === theaterState.cat);
   }
 
+  function theaterCommentFor(game, ply, san, prevEval, curEval, isMate, prevQueens, curQueens) {
+    const moveNum = Math.ceil(ply / 2);
+    const side = ply % 2 === 1 ? "White" : "Black";
+    if (ply === 0) {
+      return { kind: "info", badge: "Opening", text: `${game.opening || "Game start"} — press Play or Space to watch.` };
+    }
+    if (isMate) {
+      return { kind: "mate", badge: "👑 Checkmate", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — Checkmate! ${side} closes out the game.` };
+    }
+    if (game.key_ply && ply === game.key_ply) {
+      return { kind: "key", badge: "⭐ Key Moment", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — the decisive turning point of this highlight.` };
+    }
+    const swing = curEval - prevEval;
+    const moverSwing = ply % 2 === 1 ? swing : -swing;
+    if (san.includes("=")) {
+      return { kind: "key", badge: "♕ Promotion", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — ${side} promotes a pawn!` };
+    }
+    if (prevQueens === 2 && curQueens === 1 && san.includes("x")) {
+      return { kind: "info", badge: "⚔️ Queen Capture", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — a queen leaves the board.` };
+    }
+    if (prevQueens === 1 && curQueens === 0 && san.includes("x")) {
+      return { kind: "info", badge: "♟️ Endgame", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — queens are traded, entering the endgame.` };
+    }
+    if (san === "O-O" || san === "O-O-O") {
+      return { kind: "info", badge: "🏰 Castling", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — ${side} castles ${san === "O-O-O" ? "queenside" : "kingside"} for king safety.` };
+    }
+    if (san.includes("+")) {
+      return { kind: "warn", badge: "⚡ Check", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — forcing check by ${side}.` };
+    }
+    if (san.includes("x") && Math.abs(moverSwing) >= 180) {
+      return { kind: "key", badge: "💥 Tactical Blow", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — sharp capture shifting the balance.` };
+    }
+    if (san.includes("x")) {
+      return { kind: "info", badge: "Capture", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — ${side} captures on ${san.slice(-2).replace(/[+#]/g, "")}.` };
+    }
+    if (ply <= 12) {
+      return { kind: "info", badge: "Opening", text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san} — developing in the ${game.opening || "opening"}.` };
+    }
+    return { kind: "neutral", badge: `Move ${moveNum}`, text: `${moveNum}.${ply % 2 === 0 ? ".." : ""} ${san}` };
+  }
+
+  function countQueens(fen) {
+    const board = (fen || "").split(" ")[0];
+    let q = 0;
+    for (let i = 0; i < board.length; i++) if (board[i] === "Q" || board[i] === "q") q++;
+    return q;
+  }
+
   function buildGamePositions(game) {
     if (theaterState._cacheId === game.id && theaterState._cachePos.length) {
       return theaterState._cachePos;
     }
     const g = new MiniChess();
-    const pos = [{ fen: g.fen(), lastMove: null }];
-    for (const san of game.moves) {
+    const evalFn = (window.ChessBots && window.ChessBots.evalBoard) ? window.ChessBots.evalBoard : null;
+    const initFen = g.fen();
+    let prevEval = 0;
+    let prevQ = 2;
+    const pos = [{
+      fen: initFen, lastMove: null, san: null, ply: 0,
+      evalCp: 0, isMate: null,
+      comment: theaterCommentFor(game, 0, "", 0, 0, null, 2, 2),
+    }];
+    for (let i = 0; i < game.moves.length; i++) {
+      const san = game.moves[i];
       const m = g.moveSan(san);
       if (!m) break;
-      pos.push({ fen: g.fen(), lastMove: { from: m.fromName, to: m.toName } });
+      const ply = i + 1;
+      const fen = g.fen();
+      let isMate = null;
+      let evalCp = prevEval;
+      if (g.isCheckmate()) {
+        isMate = ply % 2 === 1 ? "w" : "b";
+        evalCp = isMate === "w" ? 9999 : -9999;
+      } else if (evalFn) {
+        evalCp = Math.round(evalFn(g));
+      }
+      const curQ = countQueens(fen);
+      const comment = theaterCommentFor(game, ply, san, prevEval, evalCp, isMate, prevQ, curQ);
+      pos.push({ fen, lastMove: { from: m.fromName, to: m.toName }, san, ply, evalCp, isMate, comment });
+      prevEval = evalCp;
+      prevQ = curQ;
     }
     theaterState._cacheId = game.id;
     theaterState._cachePos = pos;
     return pos;
+  }
+
+  function theaterEvalPct(evalCp, isMate) {
+    if (isMate === "w") return 98;
+    if (isMate === "b") return 2;
+    const cp = Math.max(-1200, Math.min(1200, evalCp || 0));
+    return Math.round(50 + 46 * (2 / (1 + Math.exp(-cp / 260)) - 1));
+  }
+
+  function fmtTheaterEval(evalCp, isMate) {
+    if (isMate === "w") return "M";
+    if (isMate === "b") return "-M";
+    const v = ((evalCp || 0) / 100).toFixed(1);
+    return (evalCp || 0) >= 0 ? `+${v}` : v;
+  }
+
+  // Flicker-free in-place update of board, eval bar, captured pieces, commentary, scrubber, and move tape.
+  function syncTheaterPly(playAudio) {
+    const list = getTheaterGames();
+    const game = list[theaterState.idx];
+    if (!game) return;
+    const positions = buildGamePositions(game);
+    const maxPly = positions.length - 1;
+    if (theaterState.ply > maxPly) theaterState.ply = maxPly;
+    if (theaterState.ply < 0) theaterState.ply = 0;
+    const cur = positions[theaterState.ply];
+    const flipped = (typeof theaterState.flipOverride === "boolean") ? theaterState.flipOverride : (game.color === "black");
+
+    const arrows = [];
+    if (engine.eval && engine.eval.fen === cur.fen && engine.eval.data) {
+      const bm = (engine.eval.data.pv && engine.eval.data.pv[0]) || engine.eval.data.bestmove;
+      if (bm && bm.length >= 4) arrows.push({ from: bm.slice(0, 2), to: bm.slice(2, 4), color: "#38bdf8" });
+    }
+
+    const boardEl = document.getElementById("theater-board");
+    if (boardEl) {
+      ChessUI.renderBoard(boardEl, { fen: cur.fen, flipped, lastMove: cur.lastMove, arrows });
+    }
+
+    // Eval bar
+    const wp = theaterEvalPct(cur.evalCp, cur.isMate);
+    const whiteFill = document.getElementById("th-eval-white");
+    const evalBar = document.getElementById("th-eval-bar");
+    const evalLbl = document.getElementById("th-eval-lbl");
+    if (evalBar) evalBar.classList.toggle("flipped", flipped);
+    if (whiteFill) whiteFill.style.height = wp + "%";
+    if (evalLbl) {
+      evalLbl.textContent = fmtTheaterEval(cur.evalCp, cur.isMate);
+      const whiteWinning = (cur.evalCp || 0) >= 0;
+      evalLbl.className = "eval-label " + (whiteWinning ? "w-lead" : "b-lead");
+    }
+
+    // Captured pieces
+    if (ChessUI && ChessUI.materialDiff && ChessUI.renderCapturedHtml) {
+      const cap = ChessUI.materialDiff(cur.fen);
+      const topEl = document.getElementById("th-cap-top");
+      const botEl = document.getElementById("th-cap-bot");
+      const topWhite = flipped;
+      if (topEl) topEl.innerHTML = topWhite ? ChessUI.renderCapturedHtml(cap.byWhite, cap.whiteAdv) : ChessUI.renderCapturedHtml(cap.byBlack, cap.blackAdv);
+      if (botEl) botEl.innerHTML = topWhite ? ChessUI.renderCapturedHtml(cap.byBlack, cap.blackAdv) : ChessUI.renderCapturedHtml(cap.byWhite, cap.whiteAdv);
+    }
+
+    // Move counter & scrubber
+    const curMoveNum = theaterState.ply === 0 ? 0 : Math.ceil(theaterState.ply / 2);
+    const cntEl = document.getElementById("th-move-counter");
+    if (cntEl) cntEl.textContent = `Move ${curMoveNum} / ${game.full_moves}`;
+    const scrubEl = document.getElementById("th-scrubber");
+    if (scrubEl) scrubEl.value = String(theaterState.ply);
+
+    // Play/Pause button label
+    const playBtn = document.getElementById("th-play");
+    if (playBtn) playBtn.textContent = theaterState.playing ? "⏸ Pause" : "▶ Play";
+
+    // Live commentary bar
+    const commEl = document.getElementById("th-commentary");
+    if (commEl && cur.comment) {
+      const c = cur.comment;
+      const tagCls = c.kind === "mate" ? "good" : c.kind === "key" ? "warn" : c.kind === "warn" ? "bad" : "info";
+      commEl.className = "theater-commentary " + (c.kind || "");
+      commEl.innerHTML = `<span class="tag ${tagCls}">${esc(c.badge)}</span> <span>${esc(c.text)}</span>`;
+    }
+
+    // Highlight active move in tape without re-rendering
+    const tape = document.getElementById("th-move-tape");
+    if (tape) {
+      const prevAct = tape.querySelector(".move-btn.active");
+      if (prevAct) prevAct.classList.remove("active");
+      const nextAct = tape.querySelector(`.move-btn[data-ply="${theaterState.ply}"]`);
+      if (nextAct) {
+        nextAct.classList.add("active");
+        nextAct.scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    // Tactile sound
+    if (playAudio && cur.san && ChessUI && ChessUI.playSound) {
+      ChessUI.playSound(ChessUI.soundForSan(cur.san));
+    }
   }
 
   function scheduleTheaterTick() {
@@ -2178,7 +2348,7 @@
       theaterState.timer = setTimeout(() => {
         if (!theaterState.playing || currentPage !== "theater") return;
         theaterState.ply += 1;
-        renderTheaterPage();
+        syncTheaterPly(true);
         scheduleTheaterTick();
       }, theaterState.speed);
     } else if (theaterState.reel && list.length > 1) {
@@ -2192,7 +2362,7 @@
       }, 2400);
     } else {
       theaterState.playing = false;
-      renderTheaterPage();
+      syncTheaterPly(false);
     }
   }
 
@@ -2237,25 +2407,22 @@
       rows.push({ num: Math.floor(i / 2) + 1, wPly: i + 1, wSan: game.moves[i], bPly: i + 2, bSan: game.moves[i + 1] || null });
     }
 
-    const curMoveNum = theaterState.ply === 0 ? 0 : Math.ceil(theaterState.ply / 2);
-    const arrows = [];
-    if (engine.eval && engine.eval.fen === cur.fen && engine.eval.data) {
-      const bm = (engine.eval.data.pv && engine.eval.data.pv[0]) || engine.eval.data.bestmove;
-      if (bm && bm.length >= 4) arrows.push({ from: bm.slice(0, 2), to: bm.slice(2, 4), color: "#38bdf8" });
-    }
+    const soundOn = ChessUI && ChessUI.isSoundEnabled ? ChessUI.isSoundEnabled() : true;
 
     root.innerHTML = `
       <div class="page-header">
         <div>
           <h1 class="page-title">🎬 Hall of Fame &amp; Game Theater</h1>
           <p class="page-subtitle">
-            Watch your <strong>${allGames.length} greatest games</strong> ${stockfish.browser_mode ? "from your archive" : "from 2020–2026"} replay live on the board — giant upsets, high-accuracy clinics, sacrificial checkmates, and marathon endgames.
+            Watch your <strong>${allGames.length} greatest games</strong> ${stockfish.browser_mode ? "from your archive" : "from 2020–2026"} replay live with an evaluation bar, material tracker, and play-by-play commentary.
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn" id="th-random">🎲 Random Highlight</button>
+          <button class="btn" id="th-sound" title="Toggle board sound (M)">${soundOn ? "🔊 Sound" : "🔇 Muted"}</button>
+          <button class="btn ${theaterState.cinema ? "reel-on" : ""}" id="th-cinema" title="Expand board into focused Cinema Mode (C)">🎬 ${theaterState.cinema ? "Exit Cinema" : "Cinema Mode"}</button>
+          <button class="btn" id="th-random">🎲 Random</button>
           <button class="btn ${theaterState.reel ? "reel-on" : ""}" id="th-reel" title="Automatically play through games one after another">
-            🔁 Auto-Cycle Reel: ${theaterState.reel ? "ON" : "OFF"}
+            🔁 Auto-Reel: ${theaterState.reel ? "ON" : "OFF"}
           </button>
         </div>
       </div>
@@ -2268,20 +2435,38 @@
         </div>
       </div>
 
-      <div class="trainer-grid">
+      <div class="trainer-grid ${theaterState.cinema ? "theater-cinema" : ""}">
         <div class="board-shell">
           <div class="board-top-bar">
-            <span><strong>${esc(topPlayer)}</strong></span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong>${esc(topPlayer)}</strong>
+              <span class="cap-strip" id="th-cap-top"></span>
+            </div>
             <span class="tag info" style="text-transform:uppercase">${esc(game.tc)} • ${game.year}</span>
           </div>
-          <div id="theater-board"></div>
+
+          <div class="theater-stage">
+            <div class="eval-bar ${flipped ? "flipped" : ""}" id="th-eval-bar" title="Live positional &amp; material evaluation">
+              <div class="eval-fill-white" id="th-eval-white" style="height:50%"></div>
+              <span class="eval-label" id="th-eval-lbl">0.0</span>
+            </div>
+            <div class="theater-board-wrap">
+              <div id="theater-board"></div>
+            </div>
+          </div>
+
           <div class="board-bottom-bar">
-            <span><strong>${esc(botPlayer)}</strong></span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong>${esc(botPlayer)}</strong>
+              <span class="cap-strip" id="th-cap-bot"></span>
+            </div>
             <span>
-              <button class="btn tiny" id="th-flip" title="Flip board">⇅ Flip</button>
-              Move ${curMoveNum} / ${game.full_moves}
+              <button class="btn tiny" id="th-flip" title="Flip board (F)">⇅ Flip</button>
+              <span id="th-move-counter">Move 0 / ${game.full_moves}</span>
             </span>
           </div>
+
+          <div class="theater-commentary" id="th-commentary"></div>
 
           <input type="range" class="theater-scrubber" id="th-scrubber" min="0" max="${maxPly}" value="${theaterState.ply}" aria-label="Scrub game moves" />
 
@@ -2301,7 +2486,7 @@
           </div>
 
           <div class="card-note" style="margin-top:8px">
-            Shortcuts: <span class="mono">Space</span> Play/Pause • <span class="mono">← / →</span> Step moves
+            Shortcuts: <span class="mono">Space</span> Play/Pause • <span class="mono">← / →</span> Step • <span class="mono">F</span> Flip • <span class="mono">C</span> Cinema • <span class="mono">M</span> Mute
           </div>
 
           ${engine.status === "ok" ? (() => {
@@ -2375,16 +2560,7 @@
       </div>
     `;
 
-    ChessUI.renderBoard(document.getElementById("theater-board"), {
-      fen: cur.fen,
-      flipped,
-      lastMove: cur.lastMove,
-      arrows,
-    });
-
-    // Keep active move visible in tape
-    const activeMoveEl = root.querySelector("#th-move-tape .move-btn.active");
-    if (activeMoveEl) activeMoveEl.scrollIntoView({ block: "nearest" });
+    syncTheaterPly(false);
 
     // Wire category filter
     root.querySelectorAll("#th-cat-seg .seg-btn").forEach((b) => {
@@ -2398,26 +2574,26 @@
       });
     });
 
-    // Wire playback controls
-    const setPly = (p) => {
+    // Wire playback controls (flicker-free in-place updates)
+    const setPly = (p, withAudio) => {
       stopTheaterTimer();
       theaterState.ply = Math.max(0, Math.min(maxPly, p));
-      renderTheaterPage();
+      syncTheaterPly(!!withAudio);
     };
-    document.getElementById("th-start").addEventListener("click", () => setPly(0));
-    document.getElementById("th-prev").addEventListener("click", () => setPly(theaterState.ply - 1));
-    document.getElementById("th-next").addEventListener("click", () => setPly(theaterState.ply + 1));
-    document.getElementById("th-end").addEventListener("click", () => setPly(maxPly));
-    document.getElementById("th-key").addEventListener("click", () => setPly(Math.min(maxPly, game.key_ply || maxPly)));
-    document.getElementById("th-scrubber").addEventListener("input", (e) => setPly(parseInt(e.target.value, 10)));
+    document.getElementById("th-start").addEventListener("click", () => setPly(0, false));
+    document.getElementById("th-prev").addEventListener("click", () => setPly(theaterState.ply - 1, true));
+    document.getElementById("th-next").addEventListener("click", () => setPly(theaterState.ply + 1, true));
+    document.getElementById("th-end").addEventListener("click", () => setPly(maxPly, true));
+    document.getElementById("th-key").addEventListener("click", () => setPly(Math.min(maxPly, game.key_ply || maxPly), true));
+    document.getElementById("th-scrubber").addEventListener("input", (e) => setPly(parseInt(e.target.value, 10), false));
     document.getElementById("th-play").addEventListener("click", () => {
       if (theaterState.playing) {
         stopTheaterTimer();
-        renderTheaterPage();
+        syncTheaterPly(false);
       } else {
         if (theaterState.ply >= maxPly) theaterState.ply = 0;
         theaterState.playing = true;
-        renderTheaterPage();
+        syncTheaterPly(false);
         scheduleTheaterTick();
       }
     });
@@ -2427,6 +2603,19 @@
     });
     document.getElementById("th-flip").addEventListener("click", () => {
       theaterState.flipOverride = !flipped;
+      renderTheaterPage();
+    });
+    document.getElementById("th-sound").addEventListener("click", () => {
+      if (ChessUI && ChessUI.setSoundEnabled) {
+        const next = !ChessUI.isSoundEnabled();
+        ChessUI.setSoundEnabled(next);
+        const btn = document.getElementById("th-sound");
+        if (btn) btn.textContent = next ? "🔊 Sound" : "🔇 Muted";
+        if (next) ChessUI.playSound("move");
+      }
+    });
+    document.getElementById("th-cinema").addEventListener("click", () => {
+      theaterState.cinema = !theaterState.cinema;
       renderTheaterPage();
     });
     document.getElementById("th-reel").addEventListener("click", () => {
@@ -2455,13 +2644,16 @@
     });
 
     const thAnalyze = document.getElementById("th-analyze");
-    if (thAnalyze) thAnalyze.addEventListener("click", () => analyzePosition(cur.fen));
+    if (thAnalyze) thAnalyze.addEventListener("click", () => {
+      const c = buildGamePositions(game)[theaterState.ply];
+      if (c) analyzePosition(c.fen);
+    });
 
     const thLink = document.getElementById("th-game-link");
     if (thLink && !navigator.onLine) thLink.addEventListener("click", (e) => e.preventDefault());
 
     root.querySelectorAll("#th-move-tape .move-btn").forEach((b) => {
-      b.addEventListener("click", () => setPly(parseInt(b.dataset.ply, 10)));
+      b.addEventListener("click", () => setPly(parseInt(b.dataset.ply, 10), true));
     });
     root.querySelectorAll(".hof-item").forEach((b) => {
       b.addEventListener("click", () => {
@@ -2487,23 +2679,40 @@
       e.preventDefault();
       if (theaterState.playing) {
         stopTheaterTimer();
-        renderTheaterPage();
+        syncTheaterPly(false);
       } else {
         if (theaterState.ply >= maxPly) theaterState.ply = 0;
         theaterState.playing = true;
-        renderTheaterPage();
+        syncTheaterPly(false);
         scheduleTheaterTick();
       }
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       stopTheaterTimer();
       theaterState.ply = Math.max(0, theaterState.ply - 1);
-      renderTheaterPage();
+      syncTheaterPly(true);
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
       stopTheaterTimer();
       theaterState.ply = Math.min(maxPly, theaterState.ply + 1);
+      syncTheaterPly(true);
+    } else if (e.key === "f" || e.key === "F") {
+      e.preventDefault();
+      const fl = (typeof theaterState.flipOverride === "boolean") ? theaterState.flipOverride : (game.color === "black");
+      theaterState.flipOverride = !fl;
       renderTheaterPage();
+    } else if (e.key === "c" || e.key === "C") {
+      e.preventDefault();
+      theaterState.cinema = !theaterState.cinema;
+      renderTheaterPage();
+    } else if (e.key === "m" || e.key === "M") {
+      e.preventDefault();
+      if (ChessUI && ChessUI.setSoundEnabled) {
+        const next = !ChessUI.isSoundEnabled();
+        ChessUI.setSoundEnabled(next);
+        const btn = document.getElementById("th-sound");
+        if (btn) btn.textContent = next ? "🔊 Sound" : "🔇 Muted";
+      }
     }
   });
 

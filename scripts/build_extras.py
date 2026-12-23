@@ -148,6 +148,105 @@ def load_games():
     return games
 
 
+def extract_style_vector(yg):
+    """Extract authentic player Style DNA vector from a list of games."""
+    n = 0
+    castle_k = castle_q = early_q = total_moves = 0
+    checks = captures = total_my_moves = mates_won = wins = 0
+    long_games = 0
+    long_pts = 0.0
+    bish_caps = knight_caps = 0
+
+    for g in yg:
+        mvs = g["moves"]
+        if len(mvs) < 6:
+            continue
+        n += 1
+        my_start = 0 if g["color"] == "white" else 1
+        total_moves += (len(mvs) + 1) // 2
+        castled = False
+        saw_early_q = False
+        for i in range(my_start, len(mvs), 2):
+            s = mvs[i]
+            total_my_moves += 1
+            if not castled:
+                if s.startswith("O-O-O"):
+                    castle_q += 1
+                    castled = True
+                elif s.startswith("O-O"):
+                    castle_k += 1
+                    castled = True
+            if i < 12 and s.startswith("Q"):
+                saw_early_q = True
+            if "+" in s or "#" in s:
+                checks += 1
+            if "x" in s:
+                captures += 1
+                if s.startswith("B"):
+                    bish_caps += 1
+                elif s.startswith("N"):
+                    knight_caps += 1
+        if saw_early_q:
+            early_q += 1
+        if g["outcome"] == "win":
+            wins += 1
+            if g["opp_res"] == "checkmated" or (mvs and "#" in mvs[-1]):
+                mates_won += 1
+        if g["full_moves"] >= 36:
+            long_games += 1
+            long_pts += g["pts"]
+
+    if not n:
+        return {
+            "aggression": 50, "tradeAppetite": 50, "castleRate": 72,
+            "castleSide": "K", "queensidePct": 12, "earlyQueen": 15,
+            "endgameGrit": 50, "bishopPref": 0, "avgMoves": 34,
+            "archetype": "Balanced Tactician",
+        }
+
+    castle_total = castle_k + castle_q
+    castle_rate = clamp((100.0 * castle_total) / n, 10, 99)
+    queenside_pct = clamp((100.0 * castle_q) / castle_total, 0, 100) if castle_total else 0
+    castle_side = "none" if castle_rate < 50 else ("Q" if queenside_pct >= 26 else ("mixed" if queenside_pct >= 14 else "K"))
+    early_queen = clamp((100.0 * early_q) / n, 0, 100)
+    avg_moves = int(round(total_moves / n))
+    check_rate = checks / max(total_my_moves, 1)
+    cap_rate = captures / max(total_my_moves, 1)
+    mate_rate = mates_won / max(wins, 1)
+    long_score = (100.0 * long_pts / long_games) if long_games >= 5 else 50.0
+
+    aggression = clamp(28 + check_rate * 260 + mate_rate * 48 + early_queen * 0.25 - (avg_moves - 34) * 0.5, 18, 95)
+    endgame_grit = clamp(long_score * 1.15 + (avg_moves - 30) * 0.9, 20, 95)
+    trade_appetite = clamp(32 + (avg_moves - 28) * 1.3 + (long_score - 48) * 0.7 + (cap_rate - 0.20) * 60, 18, 92)
+    total_minor = bish_caps + knight_caps
+    bishop_pref = clamp(((bish_caps - knight_caps) / total_minor) * 110, -45, 45) if total_minor >= 10 else 0
+
+    archetype = "Balanced Tactician"
+    if aggression >= 65 and trade_appetite < 52:
+        archetype = "Relentless Attacker"
+    elif trade_appetite >= 62 and endgame_grit >= 60:
+        archetype = "Endgame Grinder"
+    elif castle_side == "Q" or queenside_pct >= 24:
+        archetype = "Opposite-Side Fighter"
+    elif aggression <= 42 and castle_rate >= 72:
+        archetype = "Solid Positional Player"
+    elif early_queen >= 26:
+        archetype = "Tricky Gambit Hunter"
+
+    return {
+        "aggression": aggression,
+        "tradeAppetite": trade_appetite,
+        "castleRate": castle_rate,
+        "castleSide": castle_side,
+        "queensidePct": queenside_pct,
+        "earlyQueen": early_queen,
+        "endgameGrit": endgame_grit,
+        "bishopPref": bishop_pref,
+        "avgMoves": avg_moves,
+        "archetype": archetype,
+    }
+
+
 def build_ghosts(games):
     eras = [
         (2021, "saumitra_2021", "2021 Saumitra", "Early Climb", "Sharp, scrappy 1500s chess with early French & QGD battles."),
@@ -175,13 +274,13 @@ def build_ghosts(games):
         ops = Counter(g["opening"] for g in yg if g["opening"] and g["opening"] != "Unknown Opening")
         top_openings = [k for k, _ in ops.most_common(3)]
 
-        # Build opening book from Rapid + Blitz games (up to 450 games, 14 plies)
-        book_games = [g for g in yg if g["tc"] in ("rapid", "blitz") and len(g["moves"]) >= 8][-450:]
+        # Build deep opening book from Rapid + Blitz games (up to 700 games, 20 plies = 10 full moves!)
+        book_games = [g for g in yg if g["tc"] in ("rapid", "blitz") and len(g["moves"]) >= 8][-700:]
         raw_book = defaultdict(Counter)
         for g in book_games:
             board = chess.Board()
             my_turn = chess.WHITE if g["color"] == "white" else chess.BLACK
-            for san in g["moves"][:14]:
+            for san in g["moves"][:20]:
                 k = book_key(board)
                 try:
                     mv = board.parse_san(san)
@@ -191,19 +290,21 @@ def build_ghosts(games):
                     raw_book[k][mv.uci()] += 1
                 board.push(mv)
 
-        # Keep top 220 most-visited book positions, top 4 moves per position
-        ranked_keys = sorted(raw_book.items(), key=lambda kv: sum(kv[1].values()), reverse=True)[:220]
+        # Keep top 460 most-visited book positions, top 4 moves per position
+        ranked_keys = sorted(raw_book.items(), key=lambda kv: sum(kv[1].values()), reverse=True)[:460]
         book = {k: dict(cnt.most_common(4)) for k, cnt in ranked_keys if sum(cnt.values()) >= 2}
+
+        style = extract_style_vector(yg)
 
         # Era-calibrated strength params for bots.js
         if rating >= 2000:
-            params = {"depth": 2, "blunder": 0.015, "temp": 12}
+            params = {"depth": 3, "qDepth": 3, "blunder": 0.015, "temp": 10, "maxSlipCp": 160}
         elif rating >= 1850:
-            params = {"depth": 2, "blunder": 0.03, "temp": 22}
+            params = {"depth": 2, "qDepth": 4, "blunder": 0.03, "temp": 20, "maxSlipCp": 240}
         elif rating >= 1700:
-            params = {"depth": 2, "blunder": 0.05, "temp": 35}
+            params = {"depth": 2, "qDepth": 3, "blunder": 0.055, "temp": 34, "maxSlipCp": 340}
         else:
-            params = {"depth": 2, "blunder": 0.09, "temp": 55}
+            params = {"depth": 2, "qDepth": 2, "blunder": 0.09, "temp": 55, "maxSlipCp": 460}
 
         out.append({
             "id": gid,
@@ -220,6 +321,7 @@ def build_ghosts(games):
             "topOpenings": top_openings,
             "bookPositions": len(book),
             "params": params,
+            "style": style,
             "book": book,
         })
     return out

@@ -47,6 +47,7 @@
           topOpenings: gh.topOpenings,
           gamesUsed: gh.gamesUsed,
           params: gh.params,
+          style: gh.style,
           _ts: Date.now(),
         };
         st.status[gh.id] = "ok";
@@ -92,8 +93,10 @@
     reason: null,
     pendingPromo: null,
     thinking: false,
-    lastWasBook: false,
+    lastBotMeta: null,
+    recentKeys: [],
     bookHits: 0,
+    styleHits: 0,
   };
 
   function renderGhostPage(root, navigateFn) {
@@ -102,6 +105,13 @@
     const active = !!ghostState.game;
     const gh = ghostState.ghostObj || ghosts.find((g) => g.id === ghostState.selectedId) || ghosts[0];
     const isHumanTurn = active && !ghostState.over && !ghostState.thinking && ghostState.game.turn() === ghostState.myColor;
+    const ghStyle = gh && gh.style ? gh.style : (Bots.defaultStyle ? Bots.defaultStyle() : null);
+    const ghPills = ghStyle && Bots.describeStyle ? Bots.describeStyle(ghStyle) : [];
+
+    const mat = active && ChessUI.materialDiff ? ChessUI.materialDiff(ghostState.game.fen()) : null;
+    const ghostIsW = ghostState.myColor === "b";
+    const ghostCapHtml = mat ? ChessUI.renderCapturedHtml(ghostIsW ? mat.capturedByWhite : mat.capturedByBlack, ghostIsW ? mat.whiteAdv : mat.blackAdv) : "";
+    const myCapHtml = mat ? ChessUI.renderCapturedHtml(ghostIsW ? mat.capturedByBlack : mat.capturedByWhite, ghostIsW ? mat.blackAdv : mat.whiteAdv) : "";
 
     let statusHtml = "";
     if (active) {
@@ -114,8 +124,10 @@
         statusHtml = `<div class="feedback-box ${ghostState.result === "win" ? "success" : ghostState.result === "loss" ? "error" : "info"}">${msg}</div>`;
       } else if (ghostState.thinking) {
         statusHtml = `<div class="feedback-box info">👻 <strong>${esc(gh.name)}</strong> is thinking…</div>`;
-      } else if (ghostState.lastWasBook) {
-        statusHtml = `<div class="feedback-box success">📖 <strong>Book move!</strong> ${esc(gh.name)} played that directly from your real ${gh.year} opening repertoire.</div>`;
+      } else if (ghostState.lastBotMeta) {
+        const m = ghostState.lastBotMeta;
+        const badge = m.source === "book" ? `📖 Real ${gh.year} Book` : m.source === "style" ? "🎭 Style Impersonation" : m.source === "slip" ? "💨 Human Slip" : "⚔️ Tactical Calculation";
+        statusHtml = `<div class="feedback-box ${m.source === "book" ? "success" : "info"}"><strong>${badge}</strong> — <span class="mono">${esc(m.san)}</span>: ${esc(m.detail || "")}</div>`;
       } else {
         statusHtml = `<div class="feedback-box">Your turn (${ghostState.myColor === "w" ? "White" : "Black"}) against <strong>${esc(gh.name)}</strong>.</div>`;
       }
@@ -126,7 +138,7 @@
         <div>
           <h1 class="page-title">👻 Play Your Own Ghost</h1>
           <p class="page-subtitle">
-            Face era-specific bots built from <strong>your own Chess.com opening books &amp; rating strength</strong> (2021–2026). 100% offline.
+            Face era-specific bots built from <strong>your deep Chess.com opening books, Style DNA (aggression, castling, trade appetite), &amp; Elo-calibrated calculation</strong> (2021–2026).
           </p>
         </div>
         <button class="btn amber" id="gh-arena-pit">🏟️ Pit All 4 Ghosts in Bot Arena →</button>
@@ -135,13 +147,14 @@
       <div class="ghost-grid">
         ${ghosts.map((g) => {
           const isSel = gh && g.id === gh.id;
+          const st = g.style || null;
           return `
             <button class="ghost-card ${isSel ? "active" : ""}" data-gh="${esc(g.id)}">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
                 <span style="font-weight:700;font-size:15px">👻 ${esc(g.name)}</span>
                 <span class="tag ${g.rating >= 2000 ? "good" : g.rating >= 1750 ? "info" : "warn"}">${g.rating}</span>
               </div>
-              <div style="font-size:12px;color:var(--amber);font-weight:600;margin-bottom:4px">${esc(g.era)} • ${g.gamesUsed.toLocaleString()} games</div>
+              <div style="font-size:12px;color:var(--amber);font-weight:600;margin-bottom:4px">${esc(g.era)} • ${g.gamesUsed.toLocaleString()} games${st ? ` • ${esc(st.archetype)}` : ""}</div>
               <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;line-height:1.4">${esc(g.tagline)}</div>
               <div style="font-size:11.5px;color:var(--text-dim)">📖 ${g.bookPositions} book positions • ${g.topOpenings.slice(0, 2).map(esc).join(", ")}</div>
             </button>
@@ -158,7 +171,9 @@
             </div>
             <button class="btn primary" id="gh-start">▶ ${active ? "Restart Match" : "Play vs " + esc(gh ? gh.name : "Ghost")}</button>
           </div>
-          ${active ? `<span class="tag info">📖 Ghost book hits: ${ghostState.bookHits}</span>` : ""}
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            ${active ? `<span class="tag good">📖 Book: ${ghostState.bookHits}</span><span class="tag warn">🎭 Style: ${ghostState.styleHits}</span>` : ""}
+          </div>
         </div>
       </div>
 
@@ -166,12 +181,12 @@
         <div class="trainer-grid">
           <div class="board-shell">
             <div class="board-top-bar">
-              <span><strong>👻 ${esc(gh.name)}</strong> (${gh.rating})</span>
+              <span><strong>👻 ${esc(gh.name)}</strong> (${gh.rating}) ${ghostCapHtml}</span>
               <span class="tag warn">${esc(gh.era)}</span>
             </div>
             <div id="ghost-board"></div>
             <div class="board-bottom-bar">
-              <span><strong>You</strong> (${ghostState.myColor === "w" ? "White" : "Black"})</span>
+              <span><strong>You</strong> (${ghostState.myColor === "w" ? "White" : "Black"}) ${myCapHtml}</span>
               <div style="display:flex;gap:6px">
                 <button class="btn tiny" id="gh-flip">⇅ Flip</button>
                 ${!ghostState.over ? `<button class="btn tiny" id="gh-resign">Resign</button>` : ""}
@@ -181,6 +196,16 @@
 
           <div class="card" style="margin-bottom:0">
             ${statusHtml}
+            ${ghStyle ? `
+              <div class="style-dna-mini">
+                <div class="style-dna-head">
+                  <span>🎭 ${esc(gh.name)}'s Style DNA — <strong>${esc(ghStyle.archetype)}</strong></span>
+                  <span class="card-note">Agg ${ghStyle.aggression} • Trade ${ghStyle.tradeAppetite} • Castle ${ghStyle.castleRate}%</span>
+                </div>
+                <div class="style-pills">
+                  ${ghPills.map((pl) => `<span class="tag ${pl.tone === "amber" ? "warn" : pl.tone}" style="font-size:11px">${esc(pl.label)}</span>`).join("")}
+                </div>
+              </div>` : ""}
             ${ghostState.pendingPromo ? `
               <div class="feedback-box info">
                 <strong>Promote to:</strong>
@@ -191,19 +216,20 @@
             <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">
               Match Moves (${Math.ceil(ghostState.moves.length / 2)} moves)
             </div>
-            <div class="move-tape" id="gh-moves" style="max-height:310px">
+            <div class="move-tape" id="gh-moves" style="max-height:290px">
               ${(() => {
                 let html = "";
+                const ico = (mv) => mv.source === "book" ? " 📖" : mv.source === "style" ? " 🎭" : "";
                 for (let i = 0; i < ghostState.moves.length; i += 2) {
                   const w = ghostState.moves[i], b = ghostState.moves[i + 1];
                   html += `<div class="move-num">${Math.floor(i / 2) + 1}.</div>`;
-                  html += `<div class="move-btn" style="cursor:default">${esc(w.san)}${w.book ? " 📖" : ""}</div>`;
-                  html += b ? `<div class="move-btn" style="cursor:default">${esc(b.san)}${b.book ? " 📖" : ""}</div>` : `<div></div>`;
+                  html += `<div class="move-btn" style="cursor:default" title="${esc(w.detail || "")}">${esc(w.san)}${ico(w)}</div>`;
+                  html += b ? `<div class="move-btn" style="cursor:default" title="${esc(b.detail || "")}">${esc(b.san)}${ico(b)}</div>` : `<div></div>`;
                 }
                 return html || `<div style="grid-column:1/-1;color:var(--text-dim);padding:6px">Make your first move on the board!</div>`;
               })()}
             </div>
-            <p class="card-note">Moves marked with 📖 came straight from your real ${gh.year} Chess.com opening repertoire.</p>
+            <p class="card-note">📖 = real ${gh.year} opening book • 🎭 = driven by your extracted ${gh.year} Style DNA.</p>
           </div>
         </div>
       ` : ""}
@@ -305,13 +331,15 @@
     ghostState.reason = null;
     ghostState.pendingPromo = null;
     ghostState.thinking = false;
-    ghostState.lastWasBook = false;
+    ghostState.lastBotMeta = null;
+    ghostState.recentKeys = [];
     ghostState.bookHits = 0;
+    ghostState.styleHits = 0;
     renderGhostPage(root, navigateFn);
     if (ghostState.game.turn() !== ghostState.myColor) {
       ghostState.thinking = true;
       renderGhostPage(root, navigateFn);
-      setTimeout(() => ghostReply(root, navigateFn), 420);
+      setTimeout(() => ghostReply(root, navigateFn), 360);
     }
   }
 
@@ -329,29 +357,35 @@
 
   function applyGhostHuman(root, navigateFn, from, to, promo) {
     const m = ghostState.game.move(from + to + (promo || ""));
-    ghostState.moves.push({ san: m ? m.san : from + to, book: false });
+    const san = m ? m.san : from + to;
+    ghostState.moves.push({ san, source: "human" });
+    ghostState.recentKeys.push(Bots.bookKey(ghostState.game.fen()));
+    if (ghostState.recentKeys.length > 16) ghostState.recentKeys.shift();
+    if (ChessUI.playSound) ChessUI.playSound(ChessUI.soundForSan(san));
     ghostState.lastMove = { from, to };
     ghostState.sel = null;
     ghostState.dests = [];
     ghostState.pendingPromo = null;
-    ghostState.lastWasBook = false;
     if (checkGhostOver()) { renderGhostPage(root, navigateFn); return; }
     ghostState.thinking = true;
     renderGhostPage(root, navigateFn);
-    setTimeout(() => ghostReply(root, navigateFn), 420);
+    setTimeout(() => ghostReply(root, navigateFn), 360);
   }
 
   function ghostReply(root, navigateFn) {
     if (ghostState.over || !ghostState.game) return;
-    const keyBefore = Bots.bookKey(ghostState.game.fen());
-    const inBook = !!(ghostState.bot.book && ghostState.bot.book[keyBefore]);
-    const mv = Bots.chooseMove(ghostState.game, ghostState.bot);
+    const mv = Bots.chooseMove(ghostState.game, ghostState.bot, { recentKeys: ghostState.recentKeys });
     if (!mv) { checkGhostOver(); ghostState.thinking = false; renderGhostPage(root, navigateFn); return; }
     const applied = ghostState.game.move(mv);
-    ghostState.moves.push({ san: applied ? applied.san : mv.from + mv.to, book: inBook });
+    const san = applied ? applied.san : mv.from + mv.to;
+    ghostState.moves.push({ san, source: mv.source, detail: mv.detail });
+    ghostState.recentKeys.push(Bots.bookKey(ghostState.game.fen()));
+    if (ghostState.recentKeys.length > 16) ghostState.recentKeys.shift();
+    if (ChessUI.playSound) ChessUI.playSound(ChessUI.soundForSan(san));
     ghostState.lastMove = { from: mv.from, to: mv.to };
-    ghostState.lastWasBook = inBook;
-    if (inBook) ghostState.bookHits += 1;
+    ghostState.lastBotMeta = { san, source: mv.source, detail: mv.detail };
+    if (mv.source === "book") ghostState.bookHits += 1;
+    else if (mv.source === "style") ghostState.styleHits += 1;
     ghostState.thinking = false;
     checkGhostOver();
     renderGhostPage(root, navigateFn);

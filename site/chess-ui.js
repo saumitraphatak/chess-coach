@@ -336,5 +336,133 @@ window.ChessUI = (function () {
     });
   }
 
-  return { parseFEN, renderBoard, renderRatingChart };
+  // ==================== Tactile Chess Audio (Web Audio API, zero assets) ====================
+  let audioCtx = null;
+  let soundMuted = (() => { try { return localStorage.getItem("cc_sound_muted") === "1"; } catch (e) { return false; } })();
+
+  function isSoundEnabled() { return !soundMuted; }
+  function setSoundEnabled(enabled) {
+    soundMuted = !enabled;
+    try { localStorage.setItem("cc_sound_muted", soundMuted ? "1" : "0"); } catch (e) { /* ignore */ }
+  }
+
+  function getAudioCtx() {
+    if (typeof window === "undefined") return null;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) {
+      try { audioCtx = new AC(); } catch (e) { return null; }
+    }
+    if (audioCtx.state === "suspended") {
+      try { audioCtx.resume(); } catch (e) { /* ignore */ }
+    }
+    return audioCtx;
+  }
+
+  function playTone(ctx, freq, dur, gainVal, type, delay, endFreq) {
+    const now = ctx.currentTime + (delay || 0);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || "triangle";
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainVal, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.01);
+  }
+
+  function playSound(kind) {
+    if (soundMuted) return;
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    try {
+      if (kind === "capture") {
+        playTone(ctx, 210, 0.085, 0.22, "triangle", 0, 72);
+        playTone(ctx, 420, 0.045, 0.09, "sine", 0.01, 140);
+      } else if (kind === "castle") {
+        playTone(ctx, 240, 0.06, 0.16, "triangle", 0, 110);
+        playTone(ctx, 290, 0.07, 0.16, "triangle", 0.085, 125);
+      } else if (kind === "check") {
+        playTone(ctx, 520, 0.09, 0.15, "sine", 0, 660);
+        playTone(ctx, 780, 0.12, 0.11, "sine", 0.04, 740);
+      } else if (kind === "mate") {
+        playTone(ctx, 392, 0.16, 0.16, "triangle", 0);
+        playTone(ctx, 494, 0.18, 0.15, "triangle", 0.09);
+        playTone(ctx, 587, 0.28, 0.18, "triangle", 0.18);
+      } else {
+        playTone(ctx, 260, 0.06, 0.15, "triangle", 0, 95);
+      }
+    } catch (e) { /* ignore audio errors */ }
+  }
+
+  function soundForSan(san) {
+    if (!san) return "move";
+    if (san.includes("#")) return "mate";
+    if (san.includes("+")) return "check";
+    if (san.startsWith("O-O")) return "castle";
+    if (san.includes("x")) return "capture";
+    return "move";
+  }
+
+  // ==================== Material & Captured Pieces Helper ====================
+  const START_COUNTS = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
+  const MAT_VALS = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
+  const CAP_ORDER = ["Q", "R", "B", "N", "P"];
+  const PIECE_GLYPH = {
+    wQ: "♕", wR: "♖", wB: "♗", wN: "♘", wP: "♙",
+    bQ: "♛", bR: "♜", bB: "♝", bN: "♞", bP: "♟",
+  };
+
+  function materialDiff(fen) {
+    const wCur = { P: 0, N: 0, B: 0, R: 0, Q: 0 };
+    const bCur = { P: 0, N: 0, B: 0, R: 0, Q: 0 };
+    const placement = (fen || "").split(" ")[0] || "";
+    for (const ch of placement) {
+      if (wCur[ch] != null) wCur[ch]++;
+      else if (bCur[ch.toUpperCase()] != null && ch === ch.toLowerCase()) bCur[ch.toUpperCase()]++;
+    }
+    const capturedByWhite = [];
+    const capturedByBlack = [];
+    let wMat = 0, bMat = 0;
+    for (const p of CAP_ORDER) {
+      wMat += wCur[p] * MAT_VALS[p];
+      bMat += bCur[p] * MAT_VALS[p];
+      const missB = Math.max(0, START_COUNTS[p] - bCur[p]);
+      const missW = Math.max(0, START_COUNTS[p] - wCur[p]);
+      for (let i = 0; i < missB; i++) capturedByWhite.push("b" + p);
+      for (let i = 0; i < missW; i++) capturedByBlack.push("w" + p);
+    }
+    const diff = wMat - bMat;
+    return {
+      capturedByWhite,
+      capturedByBlack,
+      byWhite: capturedByWhite,
+      byBlack: capturedByBlack,
+      whiteAdv: diff > 0 ? diff : 0,
+      blackAdv: diff < 0 ? -diff : 0,
+    };
+  }
+
+  function renderCapturedHtml(pieceCodes, adv) {
+    const list = Array.isArray(pieceCodes) ? pieceCodes : [];
+    const glyphs = list.map((c) => `<span class="cap-piece">${PIECE_GLYPH[c] || ""}</span>`).join("");
+    const badge = adv > 0 ? `<span class="cap-adv">+${adv}</span>` : "";
+    return `<span class="cap-strip">${glyphs}${badge}</span>`;
+  }
+
+  return {
+    parseFEN,
+    renderBoard,
+    renderRatingChart,
+    playSound,
+    soundForSan,
+    isSoundEnabled,
+    setSoundEnabled,
+    materialDiff,
+    renderCapturedHtml,
+  };
 })();
