@@ -1740,7 +1740,7 @@
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="btn primary" id="tr-go-bril">✨ Try Your Checkmate Puzzles in Find Brilliance →</button>
-            <button class="btn" id="tr-go-default">↩ Switch back to @saumitraphatak (150 SF19 Puzzles)</button>
+            <button class="btn" id="tr-go-default">↩ Back to demo for 150 SF19 Puzzles</button>
           </div>
         </div>
       `;
