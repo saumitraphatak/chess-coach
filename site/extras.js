@@ -37,27 +37,29 @@
     const X = getX();
     const newGhosts = Array.isArray(X.ghosts) ? X.ghosts : [];
     const newIds = newGhosts.map((gh) => gh.id);
+    const isDefault = !(window.CHESS_DATA && window.CHESS_DATA.stockfish && window.CHESS_DATA.stockfish.browser_mode);
+    const profileObjs = newGhosts.map((gh) => ({
+      username: gh.id,
+      display: gh.name,
+      flag: "👻",
+      rating: gh.rating,
+      ratings: { rapid: gh.rating },
+      book: gh.book,
+      record: gh.record,
+      topOpenings: gh.topOpenings,
+      gamesUsed: gh.gamesUsed,
+      params: gh.params,
+      style: gh.style,
+      _ts: Date.now(),
+    }));
     if (window.ChessArena && window.ChessArena._state) {
-      if (window.ChessArena.clearGhostIds && _registeredGhostIds.length) {
-        window.ChessArena.clearGhostIds(_registeredGhostIds, newIds);
+      if (window.ChessArena.clearGhostIds) {
+        window.ChessArena.clearGhostIds(_registeredGhostIds, profileObjs, isDefault);
       }
       const st = window.ChessArena._state;
-      newGhosts.forEach((gh) => {
-        st.profiles[gh.id] = {
-          username: gh.id,
-          display: gh.name,
-          flag: "👻",
-          rating: gh.rating,
-          ratings: { rapid: gh.rating },
-          book: gh.book,
-          record: gh.record,
-          topOpenings: gh.topOpenings,
-          gamesUsed: gh.gamesUsed,
-          params: gh.params,
-          style: gh.style,
-          _ts: Date.now(),
-        };
-        st.status[gh.id] = "ok";
+      profileObjs.forEach((p) => {
+        st.profiles[p.username] = p;
+        st.status[p.username] = "ok";
       });
       _registeredGhostIds = newIds;
     }

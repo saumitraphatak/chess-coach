@@ -1031,8 +1031,47 @@
     return { years, periods };
   }
 
-  function emptyStockfish() {
-    const zf = () => ({
+  function buildBrowserPuzzles(brilliance) {
+    return (brilliance || []).map((b, i) => ({
+      id: i + 1,
+      browser_puzzle: true,
+      fen: b.fen,
+      color: b.color,
+      best_uci: b.best_uci,
+      best_san: b.best_san,
+      played_uci: b.best_uci,
+      played_san: b.best_san,
+      pv_san: b.pv_san || [b.best_san],
+      motif: b.motif || "Checkmate Finish",
+      phase: (b.move_number || 0) <= 12 ? "opening" : (b.move_number || 0) >= 35 ? "endgame" : "middlegame",
+      tc: b.tc || "rapid",
+      opening: b.opening || "",
+      opponent: b.opponent || "opponent",
+      opp_rating: b.opp_rating || 0,
+      my_rating: b.my_rating || 0,
+      date: b.date || "",
+      outcome: "win",
+      cp_before: 0,
+      mate_before: 1,
+      cp_after: 0,
+      cp_loss: 0,
+      move_number: b.move_number || 0,
+      url: b.url || "",
+      headline: b.headline || "",
+    }));
+  }
+
+  function emptyStockfish(puzzles) {
+    const list = Array.isArray(puzzles) ? puzzles : [];
+    const motifsFor = (tc) => {
+      const m = {};
+      for (const p of list) {
+        if (tc !== "overall" && p.tc !== tc) continue;
+        m[p.motif] = (m[p.motif] || 0) + 1;
+      }
+      return Object.fromEntries(Object.entries(m).sort((a, b) => b[1] - a[1]));
+    };
+    const zf = (tc) => ({
       games_analyzed: 0, moves_analyzed: 0, acpl: "—",
       blunders_per_game: "—", mistakes_per_game: "—", inaccuracies_per_game: "—",
       move_quality: {
@@ -1040,7 +1079,7 @@
       },
       phase_acpl: { opening: 0, middlegame: 0, endgame: 0 },
       phase_blunder_rate: { opening: 0, middlegame: 0, endgame: 0 },
-      motifs: {},
+      motifs: motifsFor(tc),
     });
     return {
       engine: "Browser Mode (No local Stockfish)",
@@ -1048,8 +1087,8 @@
       browser_mode: true,
       generated_at: new Date().toISOString(),
       total_games_analyzed: 0,
-      formats: { overall: zf(), rapid: zf(), blitz: zf(), bullet: zf() },
-      puzzles: [],
+      formats: { overall: zf("overall"), rapid: zf("rapid"), blitz: zf("blitz"), bullet: zf("bullet") },
+      puzzles: list,
     };
   }
 
@@ -1141,12 +1180,13 @@
       },
     };
 
-    const stockfish = emptyStockfish();
     const highlights = buildHighlights(games);
     const activity = buildActivity(games);
+    const brilliance = buildBrillianceMates(games);
+    const stockfish = emptyStockfish(buildBrowserPuzzles(brilliance));
     const extras = {
       ghosts: buildGhosts(games, canonUser),
-      brilliance: buildBrillianceMates(games),
+      brilliance,
       dna: buildDna(games),
       rivals: buildRivals(games),
       wrapped: buildWrapped(games),
@@ -1340,12 +1380,13 @@
       },
     };
 
-    const stockfish = emptyStockfish();
     const highlights = buildHighlights(games);
     const activity = buildActivity(games);
+    const brilliance = buildBrillianceMates(games);
+    const stockfish = emptyStockfish(buildBrowserPuzzles(brilliance));
     const extras = {
       ghosts: buildGhosts(games, canonUser),
-      brilliance: buildBrillianceMates(games),
+      brilliance,
       dna: buildDna(games),
       rivals: buildRivals(games),
       wrapped: buildWrapped(games),

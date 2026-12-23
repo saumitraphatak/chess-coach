@@ -188,31 +188,44 @@
     return { table, games };
   }
 
-  function clearGhostIds(oldIds, newIds) {
+  function clearGhostIds(oldIds, newGhosts, isDefault) {
     const oldSet = new Set((oldIds || []).map(lc));
-    if (!oldSet.size) return;
     oldSet.forEach((id) => {
       delete S.profiles[id];
       delete S.status[id];
     });
-    const usingOld = S.usernames.some((u) => oldSet.has(lc(u)));
-    if (usingOld) {
-      stopTimer();
-      S.running = false;
-      S.match = null;
-      S.gi = 0;
-      S.results = [];
-      if (newIds && newIds.length >= 2) {
-        S.usernames = newIds.slice();
-        S.schedule = scheduleRR(S.usernames.length);
-        S.standings = emptyStandings();
-        S.built = true;
-      } else {
+    stopTimer();
+    S.running = false;
+    S.match = null;
+    S.gi = 0;
+    S.results = [];
+    if (!isDefault && Array.isArray(newGhosts) && newGhosts.length >= 2) {
+      // Populate Bot Arena directly with the active user's Ghost Bots
+      const ids = [];
+      newGhosts.forEach((g) => {
+        const key = lc(g.id || g.username || g.name);
+        if (!key) return;
+        ids.push(key);
+        S.profiles[key] = Object.assign({}, g, { username: key });
+        S.status[key] = "ok";
+      });
+      S.usernames = ids;
+      S.schedule = scheduleRR(S.usernames.length);
+      S.standings = emptyStandings();
+      S.built = true;
+    } else if (isDefault) {
+      S.usernames = DEFAULT_LINEUP.slice();
+      S.built = false;
+      S.schedule = [];
+      S.standings = {};
+    } else {
+      const usingOld = S.usernames.some((u) => oldSet.has(lc(u)));
+      if (usingOld) {
         S.usernames = DEFAULT_LINEUP.slice();
         S.built = false;
       }
     }
-    if (P.user && oldSet.has(lc(P.user))) {
+    if (P.user && (oldSet.has(lc(P.user)) || !S.profiles[lc(P.user)])) {
       P.user = ""; P.profile = null; P.bot = null; P.game = null;
       P.moves = []; P.sel = null; P.dests = []; P.lastMove = null;
       P.over = false; P.result = null; P.reason = null; P.pendingPromo = null;

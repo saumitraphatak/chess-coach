@@ -91,17 +91,25 @@
   const SRS_INTERVALS = [0, 1, 3, 7, 21]; // days per Leitner box (box 1..5 -> index 0..4)
   const DAY = 86400000;
 
+  function progressStorageKey() {
+    const uname = (full.username || "saumitraphatak").toLowerCase();
+    return uname === defaultBundle.username.toLowerCase() ? "cc_puzzle_progress" : `cc_puzzle_progress_${uname}`;
+  }
+
   function loadProgress() {
+    const key = progressStorageKey();
     try {
-      const raw = JSON.parse(localStorage.getItem("cc_puzzle_progress") || "null");
+      const raw = JSON.parse(localStorage.getItem(key) || "null");
       if (raw && typeof raw === "object") return raw;
     } catch (e) { /* ignore */ }
-    // migrate old solved-only list if present
+    // migrate old solved-only list only for default profile
     const map = {};
-    try {
-      const old = JSON.parse(localStorage.getItem("cc_solved_puzzles") || "[]");
-      old.forEach((id) => { map[id] = { solved: true, attempts: 1, wrong: 0, firstTry: true, box: 2, lastSeen: Date.now(), due: Date.now() + SRS_INTERVALS[1] * DAY }; });
-    } catch (e) { /* ignore */ }
+    if (key === "cc_puzzle_progress") {
+      try {
+        const old = JSON.parse(localStorage.getItem("cc_solved_puzzles") || "[]");
+        old.forEach((id) => { map[id] = { solved: true, attempts: 1, wrong: 0, firstTry: true, box: 2, lastSeen: Date.now(), due: Date.now() + SRS_INTERVALS[1] * DAY }; });
+      } catch (e) { /* ignore */ }
+    }
     return map;
   }
 
@@ -124,7 +132,7 @@
   const session = { attempts: 0, solved: 0, firstTry: 0, streak: 0, bestStreak: 0 };
 
   function saveProgress() {
-    localStorage.setItem("cc_puzzle_progress", JSON.stringify(trainerState.progress));
+    localStorage.setItem(progressStorageKey(), JSON.stringify(trainerState.progress));
   }
 
   function progFor(id) {
@@ -635,11 +643,11 @@
             </div>`}
             <div class="insight-item weakness">
               <div class="insight-title">
-                <span>2. Tilt Drop After Consecutive Losses</span>
-                <span class="tag bad">${tiltDrop !== "—" ? `-${tiltDrop}%` : "Watch Streaks"} in ${tiltFmtLabel}</span>
+                <span>${tiltDrop !== "—" && parseFloat(tiltDrop) > 0 ? "2. Tilt Drop After Consecutive Losses" : "2. Streak Resilience Check"}</span>
+                <span class="tag ${tiltDrop !== "—" && parseFloat(tiltDrop) > 0 ? "bad" : "good"}">${tiltDrop !== "—" ? (parseFloat(tiltDrop) > 0 ? `-${tiltDrop}%` : `+${Math.abs(parseFloat(tiltDrop)).toFixed(1)}%`) : "Watch Streaks"} in ${tiltFmtLabel}</span>
               </div>
               <div class="insight-body">
-                In ${tiltFmtLabel}, you score <strong>${tiltFresh ?? "—"}%</strong> in a fresh session${tilt2w != null ? ` and <strong>${tilt2w}%</strong> after 2+ wins` : ""}, ${tilt2l != null ? `dropping to <strong>${tilt2l}% after 2 losses</strong>` : ""}${tilt3l != null ? ` and <strong>${tilt3l}% after 3+ losses</strong>` : ""}. Stopping after 2 consecutive losses is one of the easiest Elo gains.
+                In ${tiltFmtLabel}, you score <strong>${tiltFresh ?? "—"}%</strong> in a fresh session${tilt2w != null ? ` and <strong>${tilt2w}%</strong> after 2+ wins` : ""}, vs <strong>${tilt2l ?? "—"}% after 2 losses</strong> and <strong>${tilt3l ?? "—"}% after 3+ losses</strong>. ${tiltDrop !== "—" && parseFloat(tiltDrop) > 0 ? "Stopping after 2 consecutive losses is one of the easiest Elo gains." : "Your numbers show solid composure after losses — keep tracking streak fatigue in longer sessions."}
               </div>
             </div>
             <div class="insight-item weakness">
@@ -1149,12 +1157,24 @@
     const hiRp = findDiff(rp, "+26");
     const hiBl = findDiff(bl, "+26");
     const loRp = findDiff(rp, "-100 to -26");
-    const mornRp = findTod(rp, "Morning");
-    const lateRp = findTod(rp, "Late Night");
+    const bestFmtKey = rp.games >= 30 ? "rapid" : (bl.games >= bu.games ? "blitz" : "bullet");
+    const bestFmt = full.formats[bestFmtKey];
+    const bestFmtLbl = bestFmtKey[0].toUpperCase() + bestFmtKey.slice(1);
+    const todSorted = (bestFmt.time_of_day || []).filter((x) => x.games >= 15).slice().sort((a, b) => b.score_rate - a.score_rate);
+    const todBest = todSorted[0] || findTod(bestFmt, "Morning");
+    const todWorst = todSorted[todSorted.length - 1] || findTod(bestFmt, "Late Night");
     const eveBl = findTod(bl, "Evening");
-    const freshRp = findTilt(rp, "fresh");
-    const twoLRp = findTilt(rp, "after 2 losses");
-    const threeLRp = findTilt(rp, "3+ losses");
+    const freshF = findTilt(bestFmt, "fresh");
+    const twoLF = findTilt(bestFmt, "after 2 losses");
+    const threeLF = findTilt(bestFmt, "3+ losses");
+    const tiltDelta = +(freshF.score_rate - threeLF.score_rate).toFixed(1);
+    const tiltDrops = tiltDelta > 2 && threeLF.games >= 10;
+    const castleSideRp = rp.castling.kingside.score_rate >= rp.castling.queenside.score_rate
+      ? { lbl: "O-O", rate: rp.castling.kingside.score_rate }
+      : { lbl: "O-O-O", rate: rp.castling.queenside.score_rate };
+    const castleSideBl = bl.castling.kingside.score_rate >= bl.castling.queenside.score_rate
+      ? { lbl: "O-O", rate: bl.castling.kingside.score_rate }
+      : { lbl: "O-O-O", rate: bl.castling.queenside.score_rate };
     const c4Rp = findLine(rp, "white_first", "c4");
     const d4Rp = findLine(rp, "white_first", "d4");
     const qgdW = findLine(rp, "white_lines", "1. d4 d5 2. c4 e6");
@@ -1173,7 +1193,7 @@
     const liveWorstB = (ov.openings.black.worst || [])[0] || null;
     const liveTopW1 = (ov.usual_moves.white_first || [])[0] || null;
     const puzzleAction = (label, setupFn) => isLive
-      ? { label: "Try Brilliance Shots →", go: () => navigate("brilliance") }
+      ? { label: "Open Tactics Lab →", go: () => navigate("trainer") }
       : { label, go: setupFn };
 
     return [
@@ -1183,9 +1203,9 @@
         catLabel: "Mindset & Habits",
         formats: ["rapid", "blitz", "bullet"],
         title: "1. Turn On Zen Mode vs. Higher-Rated Opponents",
-        impact: "+70–100 Elo",
-        badgeType: "bad",
-        proof: `Against opponents rated just +26 to +100 Elo higher, your score is <strong>${hiRp.score_rate}% in Rapid</strong> (${hiRp.games} games) and <strong>${hiBl.score_rate}% in Blitz</strong> (${hiBl.games} games)—compared to ${loRp.score_rate}% vs slightly lower-rated players.`,
+        impact: hiRp.score_rate < 40 || hiBl.score_rate < 40 ? "+70–100 Elo" : "+20–40 Elo",
+        badgeType: hiRp.score_rate < 40 || hiBl.score_rate < 40 ? "bad" : "warn",
+        proof: `Against opponents rated +26 to +100 Elo higher, your score is <strong>${hiRp.score_rate}% in Rapid</strong> (${hiRp.games} games) and <strong>${hiBl.score_rate}% in Blitz</strong> (${hiBl.games} games)—compared to ${loRp.score_rate}% vs slightly lower-rated players.`,
         hardRule: `Hide opponent ratings (Zen / Focus mode) on ${platformLabel()} so you play the board instead of playing passively against a +50 badge.`,
         action: null,
       },
@@ -1194,11 +1214,13 @@
         cat: "mindset",
         catLabel: "Mindset & Habits",
         formats: ["rapid", "blitz", "bullet"],
-        title: "2. Enforce the 2-Loss Tilt Stop Rule",
-        impact: "+60–80 Elo",
-        badgeType: "warn",
-        proof: `In Rapid, you score <strong>${freshRp.score_rate}%</strong> fresh, vs <strong>${twoLRp.score_rate}% after 2 losses</strong> and <strong>${threeLRp.score_rate}% after 3+ losses</strong>. Watch the same streak pattern in Blitz.`,
-        hardRule: "After 2 consecutive losses in any format, stop rated games immediately—review those 2 losses or solve 5 puzzles before queuing again.",
+        title: tiltDrops ? "2. Enforce the 2-Loss Tilt Stop Rule" : "2. Keep Your Loss-Streak Composure (With a Fatigue Cap)",
+        impact: tiltDrops ? `-${tiltDelta}% Drop` : `${threeLF.score_rate}% after 3+L`,
+        badgeType: tiltDrops ? "warn" : "good",
+        proof: `In ${bestFmtLbl}, you score <strong>${freshF.score_rate}%</strong> fresh, vs <strong>${twoLF.score_rate}% after 2 losses</strong> (${twoLF.games} games) and <strong>${threeLF.score_rate}% after 3+ losses</strong> (${threeLF.games} games).${tiltDrops ? " Watch the same streak drop in longer sessions." : " You actually hold steady after losses — still guard against marathon fatigue."}`,
+        hardRule: tiltDrops
+          ? "After 2 consecutive losses in any format, stop rated games immediately—review those 2 losses or solve 5 puzzles before queuing again."
+          : "Even with strong bounce-back stats, take a quick 5-minute reset after any 2–3 loss stretch to keep decision quality sharp.",
         action: puzzleAction("Open Tactics Lab →", () => navigate("trainer")),
       },
       {
@@ -1206,11 +1228,15 @@
         cat: "tactics",
         catLabel: "Middlegame & Tactics",
         formats: ["rapid"],
-        title: "3. Slow Down in Rapid—Use Your Clock on Critical Moves",
-        impact: "+50–70 Elo",
-        badgeType: "bad",
-        proof: `Only <strong>${rp.time_trouble.low_time_pct}%</strong> of your ${rp.games.toLocaleString()} Rapid games ever dip under 15 seconds (${rp.time_trouble.timeout_loss_pct}% timeout losses)${isLive ? "." : `, yet your Rapid middlegame ACPL is <strong>${sfR.phase_acpl.middlegame}</strong>—almost identical to Blitz (${sfB.phase_acpl.middlegame})!`}`,
-        hardRule: "Don't leave minutes on the clock while making Blitz-speed oversights. Between moves 11 and 25 in Rapid, force a 30–60 second think on every tactical turning point.",
+        title: rp.time_trouble.low_time_pct >= 25
+          ? "3. Manage Your Rapid Clock to Avoid Time Scramble"
+          : "3. Slow Down in Rapid—Use Your Clock on Critical Moves",
+        impact: rp.time_trouble.low_time_pct >= 25 ? `${rp.time_trouble.low_time_pct}% Low-Time` : "+50–70 Elo",
+        badgeType: rp.time_trouble.low_time_pct >= 25 ? "warn" : "bad",
+        proof: `<strong>${rp.time_trouble.low_time_pct}%</strong> of your ${rp.games.toLocaleString()} Rapid games dip under 15 seconds (${rp.time_trouble.timeout_loss_pct}% timeout losses)${isLive ? "." : `, and your Rapid middlegame ACPL is <strong>${sfR.phase_acpl.middlegame}</strong> vs Blitz (${sfB.phase_acpl.middlegame}).`}`,
+        hardRule: rp.time_trouble.low_time_pct >= 25
+          ? "Simplify or play solid moves earlier so you don't enter complex endgames under 15 seconds."
+          : "Don't leave minutes on the clock while making Blitz-speed oversights. Between moves 11 and 25 in Rapid, force a 30–60 second think on every tactical turning point.",
         action: puzzleAction("Drill Rapid Blunders →", () => { trainerState.fmt = "rapid"; trainerState.motif = "all"; trainerState.phase = "middlegame"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
       {
@@ -1219,7 +1245,7 @@
         catLabel: "Middlegame & Tactics",
         formats: ["rapid", "blitz", "bullet"],
         title: "4. Run the 3-Second Blunder Scan (Moves 11–25)",
-        impact: isLive ? `Fewer middlegame slips` : `ACPL ${sfOv.phase_acpl.middlegame} → 65`,
+        impact: isLive ? "Fewer middlegame slips" : `ACPL ${sfOv.phase_acpl.middlegame} → 65`,
         badgeType: "bad",
         proof: isLive ? `The middlegame (moves 11–25) is where most decisive games turn — slow down on your first unforced move each game and scan for loose pieces and forks before committing.` : `Your ACPL jumps 2.5× from Opening (<strong>${sfOv.phase_acpl.opening}</strong>) to Middlegame (<strong>${sfOv.phase_acpl.middlegame}</strong>), driven by <strong>${sfOv.motifs["Hung Piece / En Prise"] || 0} Hung Pieces</strong> and <strong>${sfOv.motifs["Allowed Fork / Tactical Shot"] || 0} Allowed Forks</strong> across ${sfOv.games_analyzed} analyzed games.`,
         hardRule: "Before clicking any middlegame move, scan 3 things in 3 seconds: (1) checks against your king, (2) undefended pieces your opponent can take, (3) knight/queen fork squares.",
@@ -1230,10 +1256,10 @@
         cat: "mindset",
         catLabel: "Mindset & Habits",
         formats: ["rapid", "blitz"],
-        title: "5. Play Rated Games in Your Peak Time Window",
-        impact: "+30–40 Elo",
+        title: `5. Play Rated Games in Your Peak Window (${todBest.window.split(" (")[0]})`,
+        impact: todBest.score_rate - todWorst.score_rate > 3 ? `+${(todBest.score_rate - todWorst.score_rate).toFixed(1)}% Edge` : "+30–40 Elo",
         badgeType: "warn",
-        proof: `In Rapid, Morning (6am–12pm) scores <strong>${mornRp.score_rate}%</strong> (${mornRp.games} games) vs Late Night at <strong>${lateRp.score_rate}%</strong>. In Blitz, Evening (6pm–11pm) scores <strong>${eveBl.score_rate}%</strong>. Check the Activity Heatmap on Overview for your exact best hours.`,
+        proof: `In ${bestFmtLbl}, <strong>${esc(todBest.window)}</strong> is your strongest window at <strong>${todBest.score_rate}%</strong> (${todBest.games} games) vs <strong>${esc(todWorst.window)}</strong> at <strong>${todWorst.score_rate}%</strong> (${todWorst.games} games).${bl.games >= 20 ? ` In Blitz, Evening scores <strong>${eveBl.score_rate}%</strong>.` : ""} Check the Activity Heatmap on Overview for your exact best hours.`,
         hardRule: "Use off-peak hours for tactics, opening review, or unrated warm-ups; save rated sessions for your highest-scoring windows.",
         action: null,
       },
@@ -1245,7 +1271,7 @@
         title: "6. Castle Before Launching Any Middlegame Attack",
         impact: "+5–7% Score",
         badgeType: "warn",
-        proof: `You skip castling in <strong>${rp.castling.none.pct}% of Rapid</strong> (${rp.castling.none.score_rate}% score vs ${rp.castling.kingside.score_rate}% with O-O) and <strong>${bl.castling.none.pct}% of Blitz</strong> (${bl.castling.none.score_rate}% vs ${bl.castling.queenside.score_rate}% with O-O-O)${isLive ? "." : `, fueling <strong>${sfOv.motifs["King Safety / Check Tactic"] || 0} King Safety blunders</strong>.`}`,
+        proof: `You skip castling in <strong>${rp.castling.none.pct}% of Rapid</strong> (${rp.castling.none.score_rate}% score vs ${castleSideRp.rate}% with ${castleSideRp.lbl}) and <strong>${bl.castling.none.pct}% of Blitz</strong> (${bl.castling.none.score_rate}% vs ${castleSideBl.rate}% with ${castleSideBl.lbl})${isLive ? "." : `, fueling <strong>${sfOv.motifs["King Safety / Check Tactic"] || 0} King Safety blunders</strong>.`}`,
         hardRule: "Unless queens are already off the board, treat castling by move 10 as mandatory before starting any pawn storm or flank attack.",
         action: puzzleAction("Practice King Safety →", () => { trainerState.fmt = "all"; trainerState.motif = "King Safety / Check Tactic"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
@@ -1731,21 +1757,18 @@
         <div class="page-header">
           <div>
             <h1 class="page-title">🎯 Personalized Tactics &amp; Blunder Lab</h1>
-            <p class="page-subtitle">Deep blunder detection requires Stockfish 19 running locally.</p>
+            <p class="page-subtitle">No checkmate finishes found in @${esc(full.username)}'s loaded games. Try loading a wider timeframe above!</p>
           </div>
         </div>
         <div class="card">
           <div class="feedback-box info">
-            <strong>Live Browser Mode (@${esc(full.username)}):</strong> Your full stats, openings, tilt analysis, Game Theater, Rivals, Chess DNA, Career Wrapped, and Ghost Bots are all live! Stockfish 19 deep blunder puzzles aren't computed in the browser because evaluating hundreds of games at depth 15 requires native Stockfish.
+            <strong>Live Browser Mode (@${esc(full.username)}):</strong> Your full stats, openings, tilt analysis, Game Theater, Rivals, Chess DNA, Career Wrapped, and Ghost Bots are all live! Switch the timeframe to <em>All Time</em> to mine winning finishes from more games.
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button class="btn primary" id="tr-go-bril">✨ Try Your Checkmate Puzzles in Find Brilliance →</button>
             <button class="btn" id="tr-go-default">↩ Back to demo for 150 SF19 Puzzles</button>
           </div>
         </div>
       `;
-      const b1 = document.getElementById("tr-go-bril");
-      if (b1) b1.addEventListener("click", () => navigate("brilliance"));
       const b2 = document.getElementById("tr-go-default");
       if (b2) b2.addEventListener("click", () => resetToDefaultProfile());
       return;
@@ -1769,8 +1792,9 @@
         <div>
           <h1 class="page-title">🎯 Personalized Tactics &amp; Blunder Lab</h1>
           <p class="page-subtitle">
-            Real positions from <strong>your own games</strong> where Stockfish 19 found a decisive move or caught a blunder.
-            Click or drag a piece to its square — legal moves are shown, and you can play out the engine line after solving.
+            ${stockfish.browser_mode
+              ? `<strong>${total} winning checkmate finishes</strong> mined live from <strong>@${esc(full.username)}</strong>'s own ${platformLabel()} games (browser-verified). Click or drag a piece to solve!`
+              : `Real positions from <strong>your own games</strong> where Stockfish 19 found a decisive move or caught a blunder. Click or drag a piece to its square — legal moves are shown, and you can play out the engine line after solving.`}
           </p>
         </div>
         <div class="tag good" style="font-size:14px;padding:7px 14px">
@@ -1889,7 +1913,9 @@
             ` : `
               <div class="feedback-box">
                 Find the best move for <strong>${pz.color === "white" ? "White" : "Black"}</strong>.
-                (In the game you played a move that dropped <strong>${(pz.cp_loss / 100).toFixed(1)} pawns</strong>.)
+                ${pz.browser_puzzle
+                  ? `(A real <strong>${esc(pz.motif)}</strong> finish from your ${esc(pz.tc)} victory!)`
+                  : `(In the game you played a move that dropped <strong>${(pz.cp_loss / 100).toFixed(1)} pawns</strong>.)`}
               </div>
             `}
 
@@ -2028,7 +2054,9 @@
         trainerState.pvIndex = 0;
         trainerState.feedback = {
           type: "success",
-          html: `<strong>✅ Correct — ${esc(pz.best_san)}</strong> is Stockfish 19's top move!<br/>
+          html: pz.browser_puzzle
+            ? `<strong>✅ Correct — ${esc(pz.best_san)}#</strong>! You matched the checkmate finish from your ${esc(pz.date)} victory!`
+            : `<strong>✅ Correct — ${esc(pz.best_san)}</strong> is Stockfish 19's top move!<br/>
             <span style="opacity:0.9">Engine line: <span class="mono">${esc(pz.pv_san.join(" "))}</span>. In the game you played <span class="mono">${esc(pz.played_san)}</span> (dropping ${(pz.cp_loss / 100).toFixed(1)} pawns). Use the ▶ stepper to play out the line.</span>`,
         };
       } else if (played) {
@@ -2747,6 +2775,7 @@
     theaterState._cacheId = null; theaterState._cachePos = []; theaterState.flipOverride = null;
     trainerState.fmt = "all"; trainerState.motif = "all"; trainerState.phase = "all"; trainerState.status = "all"; trainerState.currentIdx = 0;
     trainerState.flipOverride = null;
+    trainerState.progress = loadProgress();
     session.attempts = 0; session.solved = 0; session.firstTry = 0; session.streak = 0; session.bestStreak = 0;
     engine.eval = null;
     resetPuzzleInteraction();
