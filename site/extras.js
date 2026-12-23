@@ -14,6 +14,7 @@
   const ChessUI = window.ChessUI;
   const getX = () => window.CHESS_EXTRAS || {};
   const getUser = () => (window.CHESS_DATA && window.CHESS_DATA.full && window.CHESS_DATA.full.username) || "saumitraphatak";
+  const platLabel = () => ((window.CHESS_DATA && window.CHESS_DATA.full && window.CHESS_DATA.full.platform === "lichess") ? "Lichess" : "Chess.com");
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -145,7 +146,7 @@
         <div>
           <h1 class="page-title">👻 Play Your Own Ghost</h1>
           <p class="page-subtitle">
-            Face era-specific bots built from <strong>your deep Chess.com opening books, Style DNA (aggression, castling, trade appetite), &amp; Elo-calibrated calculation</strong>${ghosts.length ? ` (${ghosts[0].year}${ghosts.length > 1 ? `–${ghosts[ghosts.length - 1].year}` : ""})` : ""}.
+            Face era-specific bots built from <strong>your deep ${platLabel()} opening books, Style DNA (aggression, castling, trade appetite), &amp; Elo-calibrated calculation</strong>${ghosts.length ? ` (${ghosts[0].year}${ghosts.length > 1 ? `–${ghosts[ghosts.length - 1].year}` : ""})` : ""}.
           </p>
         </div>
         <button class="btn amber" id="gh-arena-pit">🏟️ Pit All ${ghosts.length} Ghosts in Bot Arena →</button>
@@ -945,7 +946,7 @@
               <span class="card-note">${esc(rg.date)} • ${rg.tc.toUpperCase()} • ${esc(rg.opening)} • ${esc(rg.outcome)} (${esc(rg.end_reason)})</span>
             </div>
             <div style="display:flex;gap:8px">
-              <a class="pill-link ${navigator.onLine ? "" : "disabled"}" href="${esc(rg.url)}" target="_blank" rel="noopener" style="padding:5px 10px;font-size:12px">Chess.com ↗</a>
+              <a class="pill-link ${navigator.onLine ? "" : "disabled"}" href="${esc(rg.url)}" target="_blank" rel="noopener" style="padding:5px 10px;font-size:12px">${platLabel()} ↗</a>
               <button class="btn tiny" id="rv-close">✕ Close</button>
             </div>
           </div>
@@ -1113,7 +1114,7 @@
       <div class="page-header">
         <div>
           <h1 class="page-title">🗓️ Career Wrapped</h1>
-          <p class="page-subtitle"><strong>@${esc(getUser())}</strong>'s Chess.com story — milestones, streaks, hours at the board, and signature victories.</p>
+          <p class="page-subtitle"><strong>@${esc(getUser())}</strong>'s ${platLabel()} story — milestones, streaks, hours at the board, and signature victories.</p>
         </div>
       </div>
 
@@ -1198,7 +1199,7 @@
             <h2 class="card-title">🏆 Signature Win of ${esc(p.label)}</h2>
             <span class="card-note">${esc(sig.date)} • ${sig.tc.toUpperCase()} • ${esc(getUser())} (${sig.my_rating}) vs ${esc(sig.opponent)} (${sig.opp_rating}) • ${esc(sig.opening)}${sig.my_acc ? ` • ${sig.my_acc}% acc` : ""}</span>
           </div>
-          <a class="pill-link ${navigator.onLine ? "" : "disabled"}" href="${esc(sig.url)}" target="_blank" rel="noopener" style="padding:5px 10px;font-size:12px">Chess.com ↗</a>
+          <a class="pill-link ${navigator.onLine ? "" : "disabled"}" href="${esc(sig.url)}" target="_blank" rel="noopener" style="padding:5px 10px;font-size:12px">${platLabel()} ↗</a>
         </div>
         <div class="trainer-grid">
           <div class="board-shell" style="padding:12px">

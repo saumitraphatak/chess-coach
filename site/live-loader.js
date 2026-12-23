@@ -1059,7 +1059,8 @@
     return res.json();
   }
 
-  async function loadUserProfile(rawUsername, monthsLimit, onProgress) {
+  async function loadUserProfile(rawUsername, monthsLimit, onProgress, platform) {
+    if (platform === "lichess") return loadLichessProfile(rawUsername, monthsLimit, onProgress);
     const username = String(rawUsername || "").trim();
     if (!username) throw new Error("Please enter a Chess.com username.");
     const uLower = username.toLowerCase();
@@ -1123,6 +1124,7 @@
     const full = {
       username: canonUser,
       generated_at: new Date().toISOString(),
+      platform: "chesscom",
       profile: {
         username: canonUser,
         name: profile.name || canonUser,
@@ -1154,11 +1156,209 @@
     return {
       username: canonUser,
       isDefault: false,
+      platform: "chesscom",
       data: { full, stockfish, highlights },
       activity,
       extras,
     };
   }
 
-  window.ChessLiveLoader = { loadUserProfile };
+  /* ============================================================
+     Lichess support — maps lichess public API to the same bundle
+     shape the rest of the app consumes (see parseGame above).
+     ============================================================ */
+  const LICHESS = "https://lichess.org";
+
+  function mapLichessStatus(st) {
+    if (st === "mate") return "checkmated";
+    if (st === "resign") return "resigned";
+    if (st === "outoftime" || st === "timeout") return "timeout";
+    if (st === "stalemate") return "stalemate";
+    if (st === "draw") return "agreed";
+    return st || "unknown";
+  }
+
+  function parseLichessGame(raw, userLower) {
+    if (!raw || raw.variant !== "standard") return null;
+    let tc = raw.speed;
+    if (tc === "ultraBullet") tc = "bullet";
+    if (tc !== "rapid" && tc !== "blitz" && tc !== "bullet") return null; // skip classical/correspondence
+
+    const pw = (raw.players && raw.players.white) || {};
+    const pb = (raw.players && raw.players.black) || {};
+    const wName = (pw.user && pw.user.name) || (pw.aiLevel ? "Stockfish level " + pw.aiLevel : "");
+    const bName = (pb.user && pb.user.name) || (pb.aiLevel ? "Stockfish level " + pb.aiLevel : "");
+    const isWhite = wName.toLowerCase() === userLower;
+    if (!isWhite && bName.toLowerCase() !== userLower) return null;
+
+    const me = isWhite ? pw : pb;
+    const opp = isWhite ? pb : pw;
+    const myColor = isWhite ? "white" : "black";
+
+    let outcome, endReason;
+    const st = raw.status;
+    if (st === "draw" || st === "stalemate" || !raw.winner) {
+      outcome = "draw";
+      endReason = st === "stalemate" ? "stalemate" : "agreed";
+    } else if (raw.winner === myColor) {
+      outcome = "win";
+      endReason = mapLichessStatus(st);
+    } else {
+      outcome = "loss";
+      endReason = mapLichessStatus(st);
+    }
+
+    const moves = (raw.moves || "").trim() ? raw.moves.trim().split(/\s+/) : [];
+    const fullMoves = Math.ceil(moves.length / 2);
+    const eco = (raw.opening && raw.opening.eco) || "—";
+    const opening = (raw.opening && raw.opening.name) || "Unknown Opening";
+
+    const endMs = raw.lastMoveAt || raw.createdAt || 0;
+    const endTime = Math.floor(endMs / 1000);
+    const dt = new Date(endMs);
+    const year = dt.getFullYear();
+    const month = `${year}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+    const date = `${month}-${String(dt.getDate()).padStart(2, "0")}`;
+    const hour = dt.getHours();
+    const weekday = (dt.getDay() + 6) % 7;
+
+    let castled = "none";
+    let earlyQueen = false;
+    for (let i = isWhite ? 0 : 1; i < moves.length; i += 2) {
+      const mv = moves[i];
+      if (castled === "none") {
+        if (mv === "O-O" || mv === "O-O+" || mv === "O-O#") castled = "kingside";
+        else if (mv === "O-O-O" || mv === "O-O-O+" || mv === "O-O-O#") castled = "queenside";
+      }
+      if (i < 12 && mv && mv.startsWith("Q")) earlyQueen = true;
+    }
+
+    return {
+      tc,
+      color: myColor,
+      outcome,
+      end_reason: endReason,
+      my_rating: me.rating || 0,
+      opp_rating: opp.rating || 0,
+      opponent: (isWhite ? bName : wName) || "unknown",
+      end_time: endTime,
+      year, month, date, hour, weekday,
+      eco,
+      opening,
+      my_acc: null,
+      opp_acc: null,
+      url: `${LICHESS}/${raw.id || ""}`,
+      moves,
+      full_moves: fullMoves,
+      low_time: false, // lichess export carries no clock plies here
+      castled,
+      early_queen: earlyQueen,
+    };
+  }
+
+  async function loadLichessProfile(rawUsername, monthsLimit, onProgress) {
+    const username = String(rawUsername || "").trim().replace(/^@/, "");
+    if (!username) throw new Error("Please enter a Lichess username.");
+    const uLower = username.toLowerCase();
+    const prog = (p, msg) => { if (onProgress) onProgress(p, msg); };
+
+    prog(5, `Looking up @${username} on Lichess…`);
+    let profile;
+    try {
+      const res = await fetch(`${LICHESS}/api/user/${encodeURIComponent(uLower)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      profile = await res.json();
+    } catch (e) {
+      throw new Error(`Could not find Lichess user "${username}". Check the spelling and try again.`);
+    }
+    if (profile && (profile.disabled || profile.closed)) {
+      throw new Error(`The Lichess account "${username}" is closed.`);
+    }
+
+    // months → a "since" cutoff (ms); cap total downloaded games for browser speed.
+    const maxGames = 3000;
+    const since = (monthsLimit && monthsLimit > 0) ? (Date.now() - monthsLimit * 31 * 86400000) : null;
+    const params = [
+      `max=${maxGames}`, "rated=true", "perfType=bullet,blitz,rapid",
+      "opening=true", "moves=true", "clocks=false", "evals=false", "sort=dateDesc",
+    ];
+    if (since) params.push(`since=${since}`);
+    const url = `${LICHESS}/api/games/user/${encodeURIComponent(uLower)}?${params.join("&")}`;
+
+    prog(14, `Streaming @${profile.username || username}'s games from Lichess…`);
+    let text;
+    try {
+      const res = await fetch(url, { headers: { Accept: "application/x-ndjson" } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      text = await res.text();
+    } catch (e) {
+      throw new Error(`Could not download games for "${username}" from Lichess (${e.message}).`);
+    }
+
+    prog(70, `Parsing games in your browser…`);
+    await new Promise((r) => setTimeout(r, 20));
+
+    const lines = text.split("\n");
+    const games = [];
+    let rawCount = 0;
+    for (const line of lines) {
+      const s = line.trim();
+      if (!s) continue;
+      rawCount += 1;
+      let obj;
+      try { obj = JSON.parse(s); } catch (e) { continue; }
+      const pg = parseLichessGame(obj, uLower);
+      if (pg) games.push(pg);
+    }
+    if (!games.length) {
+      throw new Error(`No standard Rapid, Blitz, or Bullet games found for @${username} on Lichess in that timeframe.`);
+    }
+
+    prog(90, `Building stats, openings, rivals, DNA & Ghost Bots for ${games.length.toLocaleString()} games…`);
+    await new Promise((r) => setTimeout(r, 20));
+
+    const canonUser = profile.username || username;
+    const full = {
+      username: canonUser,
+      generated_at: new Date().toISOString(),
+      platform: "lichess",
+      profile: {
+        username: canonUser,
+        name: (profile.profile && (profile.profile.realName)) || canonUser,
+        avatar: "",
+        url: profile.url || `${LICHESS}/@/${canonUser}`,
+      },
+      total_raw_games: rawCount,
+      total_standard_3formats: games.length,
+      formats: {
+        overall: analyzeFormat(games),
+        rapid: analyzeFormat(games.filter((g) => g.tc === "rapid")),
+        blitz: analyzeFormat(games.filter((g) => g.tc === "blitz")),
+        bullet: analyzeFormat(games.filter((g) => g.tc === "bullet")),
+      },
+    };
+
+    const stockfish = emptyStockfish();
+    const highlights = buildHighlights(games);
+    const activity = buildActivity(games);
+    const extras = {
+      ghosts: buildGhosts(games, canonUser),
+      brilliance: buildBrillianceMates(games),
+      dna: buildDna(games),
+      rivals: buildRivals(games),
+      wrapped: buildWrapped(games),
+    };
+
+    prog(100, `Loaded ${games.length.toLocaleString()} Lichess games for @${canonUser}!`);
+    return {
+      username: canonUser,
+      isDefault: false,
+      platform: "lichess",
+      data: { full, stockfish, highlights },
+      activity,
+      extras,
+    };
+  }
+
+  window.ChessLiveLoader = { loadUserProfile, loadLichessProfile };
 })();

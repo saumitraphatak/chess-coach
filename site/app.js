@@ -8,6 +8,7 @@
   };
   let full = defaultBundle.data.full;
   let stockfish = defaultBundle.data.stockfish;
+  function platformLabel() { return (full && full.platform === "lichess") ? "Lichess" : "Chess.com"; }
   let highlights = defaultBundle.data.highlights;
   let activity = defaultBundle.activity;
   let isDefaultProfile = true;
@@ -28,7 +29,7 @@
     const badgeGhost = document.getElementById("badge-ghost");
     if (badgeGhost && window.CHESS_EXTRAS && window.CHESS_EXTRAS.ghosts) badgeGhost.textContent = window.CHESS_EXTRAS.ghosts.length;
     const pillText = document.getElementById("engine-pill-text");
-    if (pillText) pillText.textContent = stockfish.browser_mode ? "Live Browser Mode • Chess.com API" : "Stockfish 19 + Full Archive";
+    if (pillText) pillText.textContent = stockfish.browser_mode ? `Live Browser Mode • ${platformLabel()} API` : "Stockfish 19 + Full Archive";
     document.getElementById("sidebar-meta").textContent = stockfish.browser_mode
       ? `${full.total_standard_3formats.toLocaleString()} games • Live API`
       : `${full.total_standard_3formats.toLocaleString()} games • ${stockfish.total_games_analyzed} SF19 deep`;
@@ -386,7 +387,7 @@
             <h2 class="welcome-title">${isLive ? `Exploring @${esc(uname)}'s Live Chess Coach` : "Your All-in-One Chess.com Analytics &amp; Training Studio"}</h2>
             <p class="welcome-sub">
               ${isLive
-                ? `All 15 pages below are now tailored to <strong>@${esc(uname)}</strong> — computed 100% in your browser from Chess.com's public API. Use <strong>🔗 Share</strong> above to copy a direct link to your stats.`
+                ? `All 15 pages below are now tailored to <strong>@${esc(uname)}</strong> — computed 100% in your browser from ${platformLabel()}'s public API. Use <strong>🔗 Share</strong> above to copy a direct link to your stats.`
                 : `You're viewing <strong>@saumitraphatak</strong>'s full 12,844-game archive + Stockfish 19 audit as a live showcase. Want to see <strong>your own</strong> games? Type any Chess.com username in the top bar — everything runs privately in your browser with zero sign-up.`}
             </p>
           </div>
@@ -482,14 +483,14 @@
         <div>
           <h1 class="page-title">Coach's Executive Report</h1>
           <p class="page-subtitle">
-            Full analysis of <strong>${ov.games.toLocaleString()}</strong> standard Chess.com games for <strong>@${esc(full.profile.username)}</strong> across Rapid, Blitz &amp; Bullet${isLive ? " (computed live in your browser)" : ` + Stockfish 19 deep tactical audit on ${stockfish.total_games_analyzed} recent games`}.
+            Full analysis of <strong>${ov.games.toLocaleString()}</strong> standard ${platformLabel()} games for <strong>@${esc(full.profile.username)}</strong> across Rapid, Blitz &amp; Bullet${isLive ? " (computed live in your browser)" : ` + Stockfish 19 deep tactical audit on ${stockfish.total_games_analyzed} recent games`}.
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" id="btn-print">🖨️ Print / Save as PDF</button>
           <a class="pill-link ${navigator.onLine ? "" : "disabled"}" href="${esc(full.profile.url)}" target="_blank" rel="noopener"
-             title="${navigator.onLine ? "Open your Chess.com profile" : "You're offline — reconnect to open Chess.com"}">
-            View @${esc(full.profile.username)} on Chess.com ↗
+             title="${navigator.onLine ? `Open your ${platformLabel()} profile` : `You're offline — reconnect to open ${platformLabel()}`}">
+            View @${esc(full.profile.username)} on ${platformLabel()} ↗
           </a>
         </div>
       </div>
@@ -694,7 +695,7 @@
                 <tr><td>Current / Peak Rating</td><td><strong>${rp.current_rating || "—"}</strong> / ${rp.peak_rating || "—"}</td><td><strong>${bl.current_rating || "—"}</strong> / ${bl.peak_rating || "—"}</td><td><strong>${bu.current_rating || "—"}</strong> / ${bu.peak_rating || "—"}</td></tr>
                 <tr><td>Score Rate (W + ½D)</td><td><span class="tag ${scoreClass(rp.score_rate)}">${rp.games ? rp.score_rate + "%" : "—"}</span></td><td><span class="tag ${scoreClass(bl.score_rate)}">${bl.games ? bl.score_rate + "%" : "—"}</span></td><td><span class="tag ${scoreClass(bu.score_rate)}">${bu.games ? bu.score_rate + "%" : "—"}</span></td></tr>
                 <tr><td>White / Black Score</td><td>${rp.games ? `${rp.color_stats.white.score_rate}% / ${rp.color_stats.black.score_rate}%` : "—"}</td><td>${bl.games ? `${bl.color_stats.white.score_rate}% / ${bl.color_stats.black.score_rate}%` : "—"}</td><td>${bu.games ? `${bu.color_stats.white.score_rate}% / ${bu.color_stats.black.score_rate}%` : "—"}</td></tr>
-                <tr><td>Chess.com Avg Accuracy</td><td>${rp.accuracy.avg != null ? rp.accuracy.avg + "%" : "—"}</td><td>${bl.accuracy.avg != null ? bl.accuracy.avg + "%" : "—"}</td><td>${bu.accuracy.avg != null ? bu.accuracy.avg + "%" : "—"}</td></tr>
+                <tr><td>${platformLabel()} Avg Accuracy</td><td>${rp.accuracy.avg != null ? rp.accuracy.avg + "%" : "—"}</td><td>${bl.accuracy.avg != null ? bl.accuracy.avg + "%" : "—"}</td><td>${bu.accuracy.avg != null ? bu.accuracy.avg + "%" : "—"}</td></tr>
                 ${isLive ? "" : `
                 <tr><td>Stockfish 19 ACPL</td><td>${stockfish.formats.rapid.acpl}</td><td>${stockfish.formats.blitz.acpl}</td><td>${stockfish.formats.bullet.acpl}</td></tr>
                 <tr><td>Blunders / Game (SF19)</td><td>${stockfish.formats.rapid.blunders_per_game}</td><td>${stockfish.formats.blitz.blunders_per_game}</td><td>${stockfish.formats.bullet.blunders_per_game}</td></tr>`}
@@ -862,7 +863,7 @@
           <div class="kpi-sub">${sf.blunders_per_game} blunders • ${sf.mistakes_per_game} mistakes / game</div>
         </div>`}
         <div class="kpi-card">
-          <div class="kpi-label">Chess.com Accuracy</div>
+          <div class="kpi-label">${platformLabel()} Accuracy</div>
           <div class="kpi-value">${f.accuracy.avg ?? "—"}%</div>
           <div class="kpi-sub">Wins: ${f.accuracy.avg_win ?? "—"}% • Losses: ${f.accuracy.avg_loss ?? "—"}%</div>
         </div>
@@ -1185,7 +1186,7 @@
         impact: "+70–100 Elo",
         badgeType: "bad",
         proof: `Against opponents rated just +26 to +100 Elo higher, your score is <strong>${hiRp.score_rate}% in Rapid</strong> (${hiRp.games} games) and <strong>${hiBl.score_rate}% in Blitz</strong> (${hiBl.games} games)—compared to ${loRp.score_rate}% vs slightly lower-rated players.`,
-        hardRule: "Hide opponent ratings (Zen / Focus mode) on Chess.com so you play the board instead of playing passively against a +50 badge.",
+        hardRule: `Hide opponent ratings (Zen / Focus mode) on ${platformLabel()} so you play the board instead of playing passively against a +50 badge.`,
         action: null,
       },
       {
@@ -1382,7 +1383,7 @@
         <div>
           <h1 class="page-title">🧭 Coach's Personal Playbook</h1>
           <p class="page-subtitle">
-            <strong>${allRules.length} concrete, data-backed rules</strong> mined directly from your ${full.total_standard_3formats.toLocaleString()} Chess.com games${stockfish.browser_mode ? "" : ` &amp; ${stockfish.total_games_analyzed} Stockfish 19 audits`}. Check off rules as you actively adopt them.
+            <strong>${allRules.length} concrete, data-backed rules</strong> mined directly from your ${full.total_standard_3formats.toLocaleString()} ${platformLabel()} games${stockfish.browser_mode ? "" : ` &amp; ${stockfish.total_games_analyzed} Stockfish 19 audits`}. Check off rules as you actively adopt them.
           </p>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
@@ -1393,7 +1394,7 @@
 
       ${stockfish.browser_mode ? `
       <div class="card" style="padding:14px 18px;margin-bottom:18px;border-left:3px solid var(--accent, #d4a853)">
-        <strong>Live profile (@${esc(full.username)})</strong> — all 12 rules below are generated from your loaded Chess.com games (openings, win/loss splits, tilt curves, castling, and clock stats). Deep Stockfish 19 tactical-motif puzzles require running Stockfish locally.
+        <strong>Live profile (@${esc(full.username)})</strong> — all 12 rules below are generated from your loaded ${platformLabel()} games (openings, win/loss splits, tilt curves, castling, and clock stats). Deep Stockfish 19 tactical-motif puzzles require running Stockfish locally.
       </div>` : ""}
 
       <div class="card" style="padding:14px 18px;margin-bottom:18px">
@@ -2536,7 +2537,7 @@
             <span><strong>${esc(game.eco)}</strong> • ${esc(game.opening)} • ${esc(game.date)}</span>
             <a class="pill-link ${navigator.onLine ? "" : "disabled"}" id="th-game-link" href="${esc(game.url)}" target="_blank" rel="noopener"
                style="padding:5px 10px;font-size:12px"
-               title="${navigator.onLine ? "Open this game on Chess.com" : "You're offline — reconnect to open Chess.com"}">Chess.com ↗</a>
+               title="${navigator.onLine ? `Open this game on ${platformLabel()}` : `You're offline — reconnect to open ${platformLabel()}`}">${platformLabel()} ↗</a>
           </div>
 
           <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px">
@@ -2772,16 +2773,18 @@
       const u = new URL(window.location.href);
       u.searchParams.delete("user");
       u.searchParams.delete("range");
+      u.searchParams.delete("site");
       window.history.replaceState({}, "", u.toString());
     } catch (e) { /* file:// */ }
     applyProfile(defaultBundle);
   }
 
-  async function triggerLiveLoad(username, monthsLimit) {
+  async function triggerLiveLoad(username, monthsLimit, platform) {
     if (!window.ChessLiveLoader) return;
     const clean = String(username || "").trim();
     if (!clean) return;
-    if (clean.toLowerCase() === defaultBundle.username.toLowerCase()) {
+    const plat = platform === "lichess" ? "lichess" : "chesscom";
+    if (plat === "chesscom" && clean.toLowerCase() === defaultBundle.username.toLowerCase()) {
       resetToDefaultProfile();
       return;
     }
@@ -2799,12 +2802,13 @@
       const bundle = await window.ChessLiveLoader.loadUserProfile(clean, monthsLimit, (p, msg) => {
         if (psFill) psFill.style.width = `${p}%`;
         if (psStatus) psStatus.textContent = msg;
-      });
+      }, plat);
       applyProfile(bundle);
       try {
         const u = new URL(window.location.href);
         u.searchParams.set("user", bundle.username);
         if (monthsLimit != null) u.searchParams.set("range", String(monthsLimit));
+        u.searchParams.set("site", plat);
         window.history.replaceState({}, "", u.toString());
       } catch (e) { /* file:// */ }
       setTimeout(() => { if (psProg) psProg.classList.add("hidden"); }, 1200);
@@ -2825,7 +2829,15 @@
       e.preventDefault();
       const u = (document.getElementById("ps-username") || {}).value || "";
       const r = parseInt((document.getElementById("ps-range") || {}).value || "12", 10);
-      triggerLiveLoad(u, r);
+      const p = (document.getElementById("ps-platform") || {}).value || "chesscom";
+      triggerLiveLoad(u, r, p);
+    });
+  }
+  const psPlatform = document.getElementById("ps-platform");
+  if (psPlatform) {
+    psPlatform.addEventListener("change", () => {
+      const inEl = document.getElementById("ps-username");
+      if (inEl) inEl.setAttribute("placeholder", psPlatform.value === "lichess" ? "Try your Lichess username…" : "Try your Chess.com username…");
     });
   }
   const psReset = document.getElementById("ps-reset-btn");
@@ -2858,11 +2870,14 @@
     const qUser = params.get("user");
     if (qUser && qUser.toLowerCase() !== defaultBundle.username.toLowerCase()) {
       const qRange = params.get("range") != null ? parseInt(params.get("range"), 10) : 12;
+      const qSite = params.get("site") === "lichess" ? "lichess" : "chesscom";
       const inEl = document.getElementById("ps-username");
       const selEl = document.getElementById("ps-range");
+      const platEl = document.getElementById("ps-platform");
       if (inEl) inEl.value = qUser;
       if (selEl && !isNaN(qRange)) selEl.value = String(qRange);
-      triggerLiveLoad(qUser, isNaN(qRange) ? 12 : qRange);
+      if (platEl) platEl.value = qSite;
+      triggerLiveLoad(qUser, isNaN(qRange) ? 12 : qRange, qSite);
     }
   } catch (e) { /* ignore */ }
 })();

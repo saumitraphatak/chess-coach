@@ -302,7 +302,7 @@
   function fallback() {
     return {
       title: "I can answer from your games",
-      html: `<p>I read @${esc(who())}'s actual Chess.com results. Try one of these:</p>` +
+      html: `<p>I read @${esc(who())}'s actual ${(full() && full().platform === "lichess") ? "Lichess" : "Chess.com"} results. Try one of these:</p>` +
         chipRow(["What's my track record in the Sicilian?", "How do I improve in the London?", "Best and worst openings", "How do I do as Black?", "My blitz stats", "What should I work on?"])
     };
   }
