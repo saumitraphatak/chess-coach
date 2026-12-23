@@ -1183,6 +1183,8 @@
     let tc = raw.speed;
     if (tc === "ultraBullet") tc = "bullet";
     if (tc !== "rapid" && tc !== "blitz" && tc !== "bullet") return null; // skip classical/correspondence
+    // skip non-games (no real result): aborted / never-started / in-progress
+    if (raw.status === "aborted" || raw.status === "noStart" || raw.status === "created" || raw.status === "started") return null;
 
     const pw = (raw.players && raw.players.white) || {};
     const pb = (raw.players && raw.players.black) || {};
