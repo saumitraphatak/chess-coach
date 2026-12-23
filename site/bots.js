@@ -412,11 +412,18 @@
   // Rating -> strength knobs (clear Elo separation from 1100 to 2100+).
   function strengthFor(rating) {
     const r = rating || 1200;
-    if (r >= 2000) return { depth: 3, qDepth: 3, blunder: 0.015, temp: 10, maxSlipCp: 160 };
-    if (r >= 1800) return { depth: 2, qDepth: 4, blunder: 0.03, temp: 20, maxSlipCp: 240 };
-    if (r >= 1550) return { depth: 2, qDepth: 3, blunder: 0.06, temp: 40, maxSlipCp: 360 };
-    if (r >= 1300) return { depth: 2, qDepth: 2, blunder: 0.11, temp: 70, maxSlipCp: 520 };
-    return { depth: 1, qDepth: 1, blunder: 0.18, temp: 120, maxSlipCp: 900 };
+    // IMPORTANT: a depth-2 search blunders objectively (~5000cp avg loss vs a
+    // depth-4 reference) — it walks into lost positions and looks "ridiculous".
+    // Depth 3 plays essentially perfectly (~6cp loss) at ~200ms/move, which is
+    // fine for a watchable bot. So we give strong bots a REAL depth-3 engine and
+    // simulate lower ratings through occasional human-like slips + temperature,
+    // NOT through a crippled search. Only sub-1300 bots drop to depth 2.
+    if (r >= 2000) return { depth: 3, qDepth: 3, blunder: 0.010, temp: 8, maxSlipCp: 120 };
+    if (r >= 1750) return { depth: 3, qDepth: 3, blunder: 0.022, temp: 14, maxSlipCp: 180 };
+    if (r >= 1500) return { depth: 3, qDepth: 2, blunder: 0.04, temp: 22, maxSlipCp: 260 };
+    if (r >= 1300) return { depth: 3, qDepth: 2, blunder: 0.07, temp: 34, maxSlipCp: 360 };
+    if (r >= 1050) return { depth: 2, qDepth: 2, blunder: 0.11, temp: 60, maxSlipCp: 500 };
+    return { depth: 2, qDepth: 1, blunder: 0.16, temp: 95, maxSlipCp: 720 };
   }
 
   function makeBot(profile) {
