@@ -1479,8 +1479,138 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     ];
   }
 
+  /* ==================== RATING-AWARE COACH (band model, study plan, patterns, decision quality) ==================== */
+  const COACH_BANDS = [
+    { key: "blunderproof", lo: 0, hi: 1000, label: "Blunderproof", icon: "🛡️",
+      focus: "Stop hanging pieces", catOrder: ["tactics", "mindset", "openings", "endgame"],
+      advices: ["Blunder-check every move: is anything of mine hanging, and are there checks or mate threats?", "Castle early and finish developing before you attack.", "Solve mate-in-1 and mate-in-2 daily, and punish the blunders you get given."],
+      split: { "Tactics & blunder-check": 40, "Play + review": 40, "Basic mates": 20 } },
+    { key: "tactician", lo: 1000, hi: 1400, label: "Tactician", icon: "⚔️",
+      focus: "Two-move tactics & forcing moves", catOrder: ["tactics", "openings", "mindset", "endgame"],
+      advices: ["Before each move, scan forcing moves first: checks, captures, threats.", "Drill forks, pins, skewers and discovered attacks every day.", "Learn king-and-pawn basics (opposition, the square); keep openings to about 8 moves."],
+      split: { "Tactics": 40, "Play + review": 40, "K+P endgames": 20 } },
+    { key: "strategist", lo: 1400, hi: 1800, label: "Strategist", icon: "🧩",
+      focus: "Positional blind spots", catOrder: ["openings", "tactics", "endgame", "mindset"],
+      advices: ["In quiet positions, list candidate moves and compare plans before committing.", "Study weak squares, open files and piece activity; settle one real repertoire.", "Train calculation: picture the full line in your head before you play it."],
+      split: { "Calculation": 30, "Play + review": 35, "Endgames": 20, "Openings": 15 } },
+    { key: "calculator", lo: 1800, hi: 2100, label: "Calculator", icon: "🎯",
+      focus: "Calculation & rook endgames", catOrder: ["endgame", "tactics", "openings", "mindset"],
+      advices: ["Calculate concretely — full lines in your head, then verify.", "Rook endgames are your highest-ROI study: Lucena, Philidor, keep the rook active.", "Add prophylaxis — ask what your opponent wants — and deepen your repertoire."],
+      split: { "Calculation": 30, "Play + review": 35, "Rook endgames": 20, "Openings": 15 } },
+    { key: "preparer", lo: 2100, hi: 9999, label: "Preparer", icon: "👑",
+      focus: "Prep & endgame theory", catOrder: ["openings", "endgame", "tactics", "mindset"],
+      advices: ["Scout your frequent opponents and prepare lines that dodge their prep.", "Know which endgames are winning or drawing cold, and steer toward them.", "Keep sharpening calculation and the technique to convert small edges."],
+      split: { "Prep & openings": 30, "Play + review": 30, "Endgames": 25, "Calculation": 15 } },
+  ];
+  function coachBand() {
+    const fmts = [["rapid", full.formats.rapid], ["blitz", full.formats.blitz], ["bullet", full.formats.bullet]]
+      .filter(([, f]) => f && f.games).sort((a, b) => (b[1].games || 0) - (a[1].games || 0));
+    const primary = fmts[0] || ["blitz", full.formats.blitz];
+    const r = primary[1].current_rating || primary[1].peak_rating || 1200;
+    let idx = COACH_BANDS.findIndex((b) => r >= b.lo && r < b.hi);
+    if (idx < 0) idx = COACH_BANDS.length - 1;
+    return { rating: Math.round(r), fmtKey: primary[0], fmtLabel: primary[0][0].toUpperCase() + primary[0].slice(1), band: COACH_BANDS[idx], next: COACH_BANDS[idx + 1] || null };
+  }
+  function coachBiggestLeak() {
+    const motifs = (stockfish.formats.overall && stockfish.formats.overall.motifs) || {};
+    const entries = Object.entries(motifs).sort((a, b) => b[1] - a[1]);
+    const pa = (stockfish.formats.overall && stockfish.formats.overall.phase_acpl) || {};
+    let worstPhase = null, worstAcpl = -1;
+    for (const ph of ["opening", "middlegame", "endgame"]) if ((pa[ph] || 0) > worstAcpl) { worstAcpl = pa[ph]; worstPhase = ph; }
+    return { top: entries[0] || null, all: entries, worstPhase, worstAcpl };
+  }
+  function coachBandOrderRules(rules) {
+    const order = coachBand().band.catOrder;
+    return rules.map((r, i) => [r, i]).sort((a, b) => {
+      const ca = order.indexOf(a[0].cat), cb = order.indexOf(b[0].cat);
+      const pa = ca < 0 ? 99 : ca, pb = cb < 0 ? 99 : cb;
+      return pa !== pb ? pa - pb : a[1] - b[1];
+    }).map((x) => x[0]);
+  }
+  function renderCoachDashboard() {
+    const b = coachBand();
+    const bd = b.band;
+    const leak = coachBiggestLeak();
+    const puzzles = (stockfish.puzzles || []);
+    const hasMotifs = leak.all.length > 0;
+
+    // --- study split bars ---
+    const splitRows = Object.entries(bd.split).map(([k, v]) =>
+      `<div style="display:flex;align-items:center;gap:10px;margin:6px 0"><span style="min-width:150px;font-size:13px">${esc(k)}</span><div class="bar-track" style="flex:1;height:9px"><div class="bar-fill" style="width:${v}%"></div></div><span style="min-width:34px;text-align:right;font-size:12px;color:var(--text-muted)">${v}%</span></div>`).join("");
+    const advList = bd.advices.map((a) => `<li style="margin:4px 0">${esc(a)}</li>`).join("");
+    const leakLine = (hasMotifs && leak.top)
+      ? `Your biggest single leak right now is <strong>${esc(leak.top[0])}</strong> (${leak.top[1]} flagged), and your eval jumps most in the <strong>${esc(leak.worstPhase || "middlegame")}</strong> (${leak.worstAcpl} ACPL). Weight your week toward fixing that.`
+      : `Weight your week toward whatever is losing you the most games: play longer time controls and review every loss to find the pattern.`;
+
+    // --- recurring mistakes (from your own flagged positions) ---
+    let patternsCard = "";
+    if (puzzles.length) {
+      const byMotif = {};
+      for (const p of puzzles) { const m = p.motif || "Other"; (byMotif[m] = byMotif[m] || { n: 0, cp: 0 }); byMotif[m].n++; byMotif[m].cp += (+p.cp_loss || 0); }
+      const rows = Object.entries(byMotif).sort((a, b) => b[1].n - a[1].n).slice(0, 5);
+      const maxN = Math.max(...rows.map((r) => r[1].n), 1);
+      const bars = rows.map(([m, v]) =>
+        `<div style="display:flex;align-items:center;gap:10px;margin:6px 0"><span style="min-width:190px;font-size:13px">${esc(m)}</span><div class="bar-track" style="flex:1;height:9px"><div class="bar-fill" style="width:${Math.round(100 * v.n / maxN)}%;background:var(--rose,#d95d5d)"></div></div><span style="min-width:120px;text-align:right;font-size:12px;color:var(--text-muted)">${v.n}× · avg ${Math.round(v.cp / v.n)}cp</span></div>`).join("");
+      patternsCard = `
+      <div class="card" style="padding:18px 20px;margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
+          <h2 class="card-title" style="margin:0">🔁 Your Recurring Mistakes</h2>
+          <button class="btn primary" id="coach-review-btn">Review them — guess first →</button>
+        </div>
+        <p style="color:var(--text-muted);font-size:13.5px;margin:0 0 12px">The same patterns show up across your ${puzzles.length} engine-flagged moments. <strong>Human-first:</strong> in the Tactics Lab, evaluate the position and commit a move <em>before</em> the engine reveals — judge the decision, not the result.</p>
+        ${bars}
+      </div>`;
+    }
+
+    // --- decision quality (anti outcome-bias), from cp_before + outcome ---
+    let dqCard = "";
+    if (puzzles.length) {
+      let winSlip = 0, winSlipWon = 0, eqSlip = 0, loseSlip = 0;
+      for (const p of puzzles) {
+        const cb = +p.cp_before; if (!isFinite(cb)) continue;
+        if (cb >= 200) { winSlip++; if (p.outcome === "win") winSlipWon++; }
+        else if (cb <= -200) { loseSlip++; }
+        else { eqSlip++; }
+      }
+      dqCard = `
+      <div class="card" style="padding:18px 20px;margin-bottom:16px">
+        <h2 class="card-title" style="margin:0 0 6px">⚖️ Decision Quality — don't let the result fool you</h2>
+        <p style="color:var(--text-muted);font-size:13.5px;margin:0 0 12px">Where your flagged slips happened, by how the position stood <em>before</em> the move:</p>
+        <div class="grid-3" style="gap:12px">
+          <div class="fmt-card"><div style="font-size:22px;font-weight:800;color:var(--rose,#d95d5d)">${winSlip}</div><div style="font-size:12.5px;color:var(--text-muted)">slips while <strong>already winning</strong> (≥+2) — ${winSlipWon} of them you still won, so the result hid the error</div></div>
+          <div class="fmt-card"><div style="font-size:22px;font-weight:800;color:var(--amber,#d4a853)">${eqSlip}</div><div style="font-size:12.5px;color:var(--text-muted)">slips in a <strong>roughly equal</strong> position — the real swing moments</div></div>
+          <div class="fmt-card"><div style="font-size:22px;font-weight:800;color:var(--text-muted)">${loseSlip}</div><div style="font-size:12.5px;color:var(--text-muted)">slips while <strong>already worse</strong> (≤−2) — least costly; fight on instead</div></div>
+        </div>
+      </div>`;
+    }
+
+    return `
+      <div class="card" style="padding:18px 20px;margin-bottom:16px;border-left:4px solid var(--amber,#d4a853);background:linear-gradient(90deg, rgba(212,168,83,.08), transparent)">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">
+          <div>
+            <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)">Your coaching band · ${esc(b.fmtLabel)} ${b.rating}</div>
+            <h2 style="margin:4px 0 2px;font-size:22px">${bd.icon} The ${esc(bd.label)} — focus: ${esc(bd.focus)}</h2>
+            <p style="margin:2px 0 0;color:var(--text-muted);font-size:13.5px">At your level the priorities below are reordered for you${b.next ? `, and the next rung up is the <strong>${esc(b.next.label)}</strong> (${b.next.lo}+), where <em>${esc(b.next.focus)}</em> takes over.` : "."}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="padding:18px 20px;margin-bottom:16px">
+        <h2 class="card-title" style="margin:0 0 6px">🗂️ Your Study Plan</h2>
+        <p style="color:var(--text-muted);font-size:13.5px;margin:0 0 12px">${leakLine}</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px">
+          <div><div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px">Weekly time split for a ${esc(bd.label)}</div>${splitRows}</div>
+          <div><div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px">Three things to actually do</div><ul style="margin:0;padding-left:18px;font-size:13.5px">${advList}</ul></div>
+        </div>
+      </div>
+
+      ${patternsCard}
+      ${dqCard}`;
+  }
+
+
   function renderPlaybookPage() {
-    const allRules = buildPlaybookRules();
+    const allRules = coachBandOrderRules(buildPlaybookRules());
     const filtered = allRules.filter((r) => {
       if (playbookState.cat !== "all" && r.cat !== playbookState.cat) return false;
       if (playbookState.fmt !== "all" && !r.formats.includes(playbookState.fmt)) return false;
@@ -1502,6 +1632,8 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
           <button class="btn" id="btn-pb-print">🖨️ Print Playbook</button>
         </div>
       </div>
+
+      ${renderCoachDashboard()}
 
       ${stockfish.browser_mode ? `
       <div class="card" style="padding:14px 18px;margin-bottom:18px;border-left:3px solid var(--accent, #d4a853)">
@@ -1581,6 +1713,8 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         if (rule && rule.action) rule.action.go();
       });
     });
+    const rvBtn = document.getElementById("coach-review-btn");
+    if (rvBtn) rvBtn.addEventListener("click", () => navigate("trainer"));
     const prBtn = document.getElementById("btn-pb-print");
     if (prBtn) prBtn.addEventListener("click", () => window.print());
   }
