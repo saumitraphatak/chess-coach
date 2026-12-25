@@ -568,6 +568,10 @@ th.th-sort.active { color: #f3d58d; }
   overflow: hidden;
   position: relative;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   border: 6px solid #2b2016;
   box-shadow:
     0 14px 34px rgba(0, 0, 0, 0.58),
@@ -884,7 +888,7 @@ button.arena-chip.sel { border-color: var(--amber); background: rgba(212, 168, 8
     position: sticky;
     top: 0;
     z-index: 40;
-    padding: 10px 16px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 10px calc(16px + env(safe-area-inset-left, 0px));
     background: #17130f;
     border-bottom: 1px solid var(--border);
   }
@@ -899,6 +903,10 @@ button.arena-chip.sel { border-color: var(--amber); background: rgba(212, 168, 8
     transform: translateX(-100%);
     transition: transform 0.22s ease;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-top: calc(22px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    padding-left: calc(14px + env(safe-area-inset-left, 0px));
   }
   .app-shell.nav-open .sidebar { transform: translateX(0); box-shadow: 0 0 40px rgba(0, 0, 0, 0.65); }
   .app-shell.nav-open ~ .nav-scrim,
@@ -910,7 +918,9 @@ button.arena-chip.sel { border-color: var(--amber); background: rgba(212, 168, 8
     background: rgba(10, 8, 6, 0.68);
   }
   .grid-2, .grid-3, .trainer-grid { grid-template-columns: minmax(0, 1fr); }
-  .main-content { padding: 20px 16px; }
+  .main-content {
+    padding: 20px calc(16px + env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+  }
   .trainer-grid .board-shell { max-width: min(520px, 100%); }
   .seg-group { flex-wrap: wrap; max-width: 100%; }
 }

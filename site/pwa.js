@@ -1,17 +1,41 @@
 /* Installable-app support, shared by Siyahi, Curious Writings, AMO Toolkit and Chess Coach
  * (design from Gemini's Chess Coach version, 512e9fa; colours come from the page's
- * <section data-pwa-panel data-bg data-fg data-accent ...>). Registers the service worker and
- * provides an obvious "Install App" button (hero/top bar, top card, and app.html). Tapping it triggers the native one-tap install
+ * <section data-pwa-panel data-bg data-fg data-accent ...>). Registers the service worker,
+ * shows a subtle offline pill and update toast, and provides an obvious "Install App" button
+ * (hero/top bar, top card, and app.html). Tapping it triggers the native one-tap install
  * dialog on Android/Chrome/Edge, or opens a clean visual step-by-step sheet on
  * iPhone, in-app browsers, and other browsers that don't expose a prompt. */
 (function () {
   var script = document.currentScript;
   var root = script ? new URL(script.getAttribute('data-root') || '../', script.src) : new URL('./', location.href);
 
+  var waitingWorker = null;
+  var refreshing = false;
+
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register(new URL('sw.js', root).href, { scope: root.pathname })
+        .then(function (reg) {
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            showUpdateToast(reg.waiting);
+          }
+          reg.addEventListener('updatefound', function () {
+            var nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener('statechange', function () {
+              if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                showUpdateToast(nw);
+              }
+            });
+          });
+        })
         .catch(function () { /* the site still works without it */ });
+    });
+
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (refreshing) return;
+      refreshing = true;
+      location.reload();
     });
   }
 
@@ -47,7 +71,8 @@
     share: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></svg>',
     dots: '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
     kebab: '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
-    add: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>'
+    add: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>',
+    knight: '<span style="font-size:20px;line-height:1" aria-hidden="true">♞</span>'
   };
 
   function keyChip(icon, label) {
@@ -68,6 +93,27 @@
     return '<div class="pp-mock pp-mock-row" aria-hidden="true"><span>' + label + '</span><span class="pp-hl pp-m-ico">' + ICON[icon] + '</span></div>';
   }
 
+  function iosVisualCue(name) {
+    var firstIcon = (browser === 'safari') ? ICON.dots : ICON.share;
+    var firstLabel = (browser === 'safari') ? '1. Share menu' : '1. Tap Share';
+    return '<div class="pp-cue" aria-hidden="true">' +
+      '<div class="pp-cue-frame f1">' +
+        '<div class="pp-cue-ico">' + firstIcon + '</div>' +
+        '<span>' + firstLabel + '</span>' +
+      '</div>' +
+      '<div class="pp-cue-arrow">›</div>' +
+      '<div class="pp-cue-frame f2">' +
+        '<div class="pp-cue-ico">' + ICON.add + '</div>' +
+        '<span>2. Add to Home</span>' +
+      '</div>' +
+      '<div class="pp-cue-arrow">›</div>' +
+      '<div class="pp-cue-frame f3">' +
+        '<div class="pp-cue-ico pp-cue-app">' + ICON.knight + '</div>' +
+        '<span>3. ' + esc(name.split(' ')[0] || 'Open') + '</span>' +
+      '</div>' +
+    '</div>';
+  }
+
   function instructionsHtml(name, url) {
     if (isInApp) {
       return '<p class="pp-text">You opened this inside another app\'s browser, which blocks installing.</p>' +
@@ -78,7 +124,7 @@
         '<button type="button" class="pp-copy-btn" data-pwa-copy="' + esc(url) + '">📋 Copy link to open in browser</button>';
     }
     if (isIOS && browser === 'safari') {
-      return stepsHtml([
+      return iosVisualCue(name) + stepsHtml([
         'Tap ' + keyChip('dots', '') + ' beside the address bar at the bottom of Safari' + mockSafari() +
           '<em>On older iPhones, tap ' + keyChip('share', '') + ' directly and skip to step 3.</em>',
         'Tap <strong>Share</strong>' + mockRow('share', 'Share'),
@@ -87,7 +133,7 @@
       ]);
     }
     if (isIOS) {
-      return stepsHtml([
+      return iosVisualCue(name) + stepsHtml([
         'Tap the <strong>Share</strong> button in the address bar' + mockChrome() +
           '<em>Not there? Tap ' + keyChip('dots', '') + ' then Share.</em>',
         'Scroll down and tap <strong>Add to Home Screen</strong>' + mockRow('add', 'Add to Home Screen'),
@@ -126,12 +172,20 @@
       '.pp-dismiss:hover{opacity:1}' +
       '.pp-modal-wrap{position:fixed;inset:0;z-index:10050;background:rgba(8,7,6,.72);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);display:flex;align-items:flex-end;justify-content:center;padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom,16px))}' +
       '@media(min-width:600px){.pp-modal-wrap{align-items:center}}' +
-      '.pp-modal{width:100%;max-width:440px;max-height:88vh;overflow-y:auto;border-radius:20px;border:1px solid var(--pp-border);background:var(--pp-bg);color:var(--pp-fg);padding:22px 20px 20px;box-shadow:0 24px 60px rgba(0,0,0,.45);font-family:var(--pp-font,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif)}' +
+      '.pp-modal{width:100%;max-width:440px;max-height:88vh;overflow-y:auto;overscroll-behavior-y:contain;border-radius:20px;border:1px solid var(--pp-border);background:var(--pp-bg);color:var(--pp-fg);padding:22px 20px 20px;box-shadow:0 24px 60px rgba(0,0,0,.45);font-family:var(--pp-font,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif)}' +
       '.pp-modal-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}' +
       '.pp-modal-head img{width:48px;height:48px;border-radius:12px;flex:none}' +
       '.pp-modal-head h3{margin:0;font-size:19px;line-height:1.2;color:var(--pp-fg)}' +
       '.pp-modal-head p{margin:3px 0 0;font-size:13px;opacity:.75}' +
       '.pp-modal-x{margin-left:auto;width:34px;height:34px;border:0;border-radius:50%;background:var(--pp-key);color:var(--pp-fg);font-size:18px;cursor:pointer;display:grid;place-items:center;flex:none}' +
+      '.pp-cue{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 14px;padding:10px;border-radius:14px;background:rgba(0,0,0,.22);border:1px solid var(--pp-border)}' +
+      '.pp-cue-frame{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 4px;border-radius:10px;border:1px solid transparent;font-size:11.5px;font-weight:600;text-align:center;opacity:.58;animation:pp-cue-step 4.8s ease-in-out infinite}' +
+      '.pp-cue-frame.f2{animation-delay:1.6s}' +
+      '.pp-cue-frame.f3{animation-delay:3.2s}' +
+      '@keyframes pp-cue-step{0%,28%{opacity:1;border-color:var(--pp-accent);background:rgba(212,168,83,.12);transform:translateY(-1px)}34%,100%{opacity:.56;border-color:transparent;background:transparent;transform:none}}' +
+      '.pp-cue-ico{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:var(--pp-key);border:1px solid var(--pp-border);color:var(--pp-fg)}' +
+      '.pp-cue-app{background:linear-gradient(135deg,#e0bc6f,#c4963f);color:#17120a;border-color:rgba(255,232,173,.45)}' +
+      '.pp-cue-arrow{opacity:.45;font-size:18px;font-weight:700;flex:none}' +
       '.pp-steps{margin:0;padding:0;list-style:none;counter-reset:pp}' +
       '.pp-steps li{counter-increment:pp;position:relative;padding:10px 0 10px 40px;font-size:15px;line-height:1.5;border-top:1px solid var(--pp-border)}' +
       '.pp-steps li:first-child{border-top:0}' +
@@ -149,10 +203,53 @@
       '.pp-done-btn{width:100%;margin-top:14px;padding:13px 16px;border:0;border-radius:12px;background:var(--pp-accent);color:var(--pp-accent-fg);font-weight:800;font-size:15px;cursor:pointer;font-family:inherit}' +
       '.pp-text{margin:0 0 10px;font-size:15px;line-height:1.5;opacity:.92}' +
       '.pp-small{margin:10px 0 0;font-size:13px;line-height:1.45;opacity:.72}' +
+      '#pwa-offline-pill{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:10020;display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;border:1px solid rgba(212,168,83,.45);background:#1b1713;color:#f3ece1;font:600 12.5px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.45);white-space:nowrap}' +
+      '#pwa-offline-pill .po-dot{width:8px;height:8px;border-radius:50%;background:#d4a853}' +
+      '#pwa-update-toast{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:10030;max-width:440px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:11px 12px 11px 16px;border-radius:14px;border:1px solid rgba(212,168,83,.5);background:#1b1713;color:#f3ece1;box-shadow:0 12px 34px rgba(0,0,0,.5);font:500 13.5px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}' +
+      '#pwa-update-toast strong{flex:1;font-weight:600}' +
+      '#pwa-update-toast .pu-go{border:0;border-radius:999px;padding:8px 14px;background:#d4a853;color:#17120a;font-weight:800;font-size:13px;cursor:pointer;font-family:inherit;white-space:nowrap}' +
+      '#pwa-update-toast .pu-x{border:0;background:none;color:inherit;opacity:.65;font-size:18px;padding:2px 6px;cursor:pointer}' +
       '@media(max-width:520px){.pp-card{padding:12px 14px}.pp-actions{width:100%}.pp-install{flex:1;padding:13px 16px;font-size:15px}}' +
-      '@media(prefers-reduced-motion:reduce){.pp-hl{animation:none}}' +
-      '@media print{[data-pwa-panel],.pp-modal-wrap,#pwa-banner{display:none!important}}';
+      '@media(prefers-reduced-motion:reduce){.pp-hl,.pp-cue-frame{animation:none;opacity:1}}' +
+      '@media print{[data-pwa-panel],.pp-modal-wrap,#pwa-banner,#pwa-offline-pill,#pwa-update-toast{display:none!important}}';
     document.head.appendChild(css);
+  }
+
+  function updateOfflinePill() {
+    if (!document.body) return;
+    ensureStyles();
+    var existing = document.getElementById('pwa-offline-pill');
+    if (navigator.onLine === false) {
+      if (existing) return;
+      var pill = document.createElement('div');
+      pill.id = 'pwa-offline-pill';
+      pill.setAttribute('role', 'status');
+      pill.innerHTML = '<span class="po-dot" aria-hidden="true"></span><span>Offline — saved coach ready; live stats paused</span>';
+      document.body.appendChild(pill);
+    } else if (existing && existing.parentNode) {
+      existing.parentNode.removeChild(existing);
+    }
+  }
+
+  function showUpdateToast(worker) {
+    waitingWorker = worker;
+    if (!document.body) return;
+    ensureStyles();
+    if (document.getElementById('pwa-update-toast')) return;
+    var el = document.createElement('div');
+    el.id = 'pwa-update-toast';
+    el.setAttribute('role', 'status');
+    el.innerHTML =
+      '<strong>New version ready</strong>' +
+      '<button type="button" class="pu-go">Refresh</button>' +
+      '<button type="button" class="pu-x" aria-label="Dismiss">✕</button>';
+    el.querySelector('.pu-go').addEventListener('click', function () {
+      if (waitingWorker) waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    });
+    el.querySelector('.pu-x').addEventListener('click', function () {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    });
+    document.body.appendChild(el);
   }
 
   // Colours for the card and the sheet, from the page's data-pwa-panel attributes.
@@ -336,6 +433,9 @@
     if (e.key === 'Escape') closeModal();
   });
 
+  window.addEventListener('online', updateOfflinePill);
+  window.addEventListener('offline', updateOfflinePill);
+
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     deferred = e;
@@ -351,7 +451,7 @@
     refresh();
   });
 
-  function start() { refresh(); buildBanner(); }
+  function start() { refresh(); buildBanner(); updateOfflinePill(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 })();

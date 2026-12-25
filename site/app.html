@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Get the app | Chess Coach</title>
-  <meta name="description" content="Install Chess Coach on your phone: Your openings, tactics, bots and stats on your home screen, working even with no signal. Free, no app store needed.">
+  <meta name="description" content="Install Chess Coach on your phone: your openings, tactics, ghost bots and stats on your home screen, working even with no signal. Free, no app store needed.">
   <meta name="author" content="Saumitra Phatak">
   <link rel="canonical" href="https://saumitraphatak.github.io/chess-coach/site/app.html">
   <!-- pwa -->
@@ -20,86 +20,214 @@
   <!-- /pwa -->
   <link rel="stylesheet" href="styles.css">
   <style>
-    .app-page { --a: var(--amber); --card: var(--surface); --line: var(--border); --ink: var(--text); --soft: var(--text-muted); --ok: var(--emerald); --kbd: var(--surface-2);
-      max-width: 760px; margin: 0 auto; padding: clamp(40px, 7vw, 80px) clamp(20px, 5vw, 48px) clamp(56px, 8vw, 96px); color: var(--ink); font-family: var(--font-sans); }
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) clamp(16px, 4vw, 40px) 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .app-page {
+      --a: var(--amber); --card: var(--surface); --line: var(--border);
+      --ink: var(--text); --soft: var(--text-muted); --ok: var(--emerald); --kbd: var(--surface-2);
+      max-width: 820px;
+      margin: 0 auto;
+      padding: clamp(32px, 6vw, 64px) clamp(18px, 5vw, 40px) calc(clamp(48px, 7vw, 88px) + env(safe-area-inset-bottom, 0px));
+      color: var(--ink);
+      font-family: var(--font-sans);
+    }
     .app-page [hidden] { display: none !important; }
     .app-hero { display: flex; gap: 22px; align-items: center; }
-    .app-hero img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 10px 28px rgba(0,0,0,.18); flex: none; }
-    .app-hero h1 { margin: 0; font: 600 clamp(34px, 6vw, 52px)/1.08 var(--font-serif); color: var(--ink); }
-    .app-hero p { margin: 8px 0 0; color: var(--soft); font: 400 18px/1.55 var(--font-serif); }
-    .app-card { margin-top: 22px; padding: 22px clamp(18px, 3vw, 28px); border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
-    .app-card h2 { margin: 0 0 10px; font: 700 12.5px/1.2 var(--font-sans); letter-spacing: .12em; text-transform: uppercase; color: var(--a); }
-    .app-card ol, .app-card ul { margin: 0; padding-left: 1.25em; font: 400 17px/1.7 var(--font-serif); }
-    .app-card p { margin: 0; font: 400 17px/1.65 var(--font-serif); }
+    .app-hero img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 12px 30px rgba(0,0,0,.38); border: 1px solid rgba(212,168,83,.32); flex: none; }
+    .app-hero h1 { margin: 0; font: 700 clamp(32px, 6vw, 48px)/1.08 var(--font-serif); color: var(--ink); }
+    .app-hero p { margin: 8px 0 0; color: var(--soft); font: 400 17px/1.55 var(--font-sans); max-width: 560px; }
+    .app-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .app-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 12px; font-weight: 600; color: var(--soft); }
+    .app-cta-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
+    .app-install { display: inline-flex; align-items: center; gap: 10px; padding: 14px 26px; border: 0; border-radius: 999px; background: var(--gold-grad); color: #17120a; font: 800 16px/1 var(--font-sans); cursor: pointer; box-shadow: 0 8px 22px rgba(212,168,83,.3); }
+    .app-install:hover, .app-install:focus-visible { filter: brightness(.95); outline: 0; }
+    .app-open { display: inline-flex; align-items: center; gap: 8px; padding: 13px 20px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--ink); font: 600 14.5px/1 var(--font-sans); text-decoration: none; }
+    .app-open:hover { border-color: var(--a); }
+
+    /* Store-style preview strip */
+    .app-shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 28px; }
+    .app-shot {
+      background: linear-gradient(180deg, #1d1814 0%, #14110e 100%);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 10px;
+      box-shadow: 0 12px 28px rgba(0,0,0,.38);
+    }
+    .shot-notch { width: 44px; height: 5px; border-radius: 999px; background: #2b231b; margin: 0 auto 10px; }
+    .shot-screen {
+      background: #110f0d;
+      border: 1px solid rgba(243,236,225,.08);
+      border-radius: 14px;
+      padding: 12px;
+      min-height: 158px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .shot-kicker { font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: var(--a); font-weight: 700; }
+    .shot-big { font: 700 22px/1.1 var(--font-serif); color: var(--ink); }
+    .shot-sub { font-size: 11.5px; color: var(--soft); line-height: 1.35; }
+    .shot-bars { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; }
+    .shot-bar { height: 6px; border-radius: 99px; background: #221c16; overflow: hidden; }
+    .shot-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--emerald); }
+    .shot-mini-board { display: grid; grid-template-columns: repeat(4, 1fr); aspect-ratio: 1 / 1; width: 78px; border-radius: 6px; overflow: hidden; border: 2px solid #2b2016; margin: 2px 0; }
+    .shot-mini-board span { display: grid; place-items: center; font-size: 13px; line-height: 1; }
+    .shot-mini-board .l { background: #ecd9b9; color: #1d1610; }
+    .shot-mini-board .d { background: #ae8257; color: #1d1610; }
+    .shot-cap { margin-top: 8px; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--soft); }
+
+    /* QR share card */
+    .app-qr-card { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+    .app-qr-card img { width: 124px; height: 124px; border-radius: 12px; background: #fff; padding: 6px; flex: none; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+    .app-qr-body { flex: 1; min-width: 210px; }
+    .app-copy { margin-top: 12px; padding: 9px 14px; border: 1px solid var(--a); border-radius: 10px; background: var(--surface-2); color: var(--ink); font: 600 13.5px/1 var(--font-sans); cursor: pointer; }
+    .app-copy:hover { background: var(--surface-3); }
+
+    .app-card { margin-top: 20px; padding: 20px clamp(18px, 3vw, 26px); border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+    .app-card h2 { margin: 0 0 10px; font: 700 12px/1.2 var(--font-sans); letter-spacing: .12em; text-transform: uppercase; color: var(--a); }
+    .app-card ol, .app-card ul { margin: 0; padding-left: 1.25em; font: 400 15.5px/1.7 var(--font-sans); color: var(--ink); }
+    .app-card p { margin: 0; font: 400 15.5px/1.6 var(--font-sans); color: var(--soft); }
     .app-card li + li { margin-top: 4px; }
-    .app-install { display: inline-flex; align-items: center; gap: 10px; margin-top: 26px; padding: 14px 24px; border: 0; border-radius: 999px; background: var(--a); color: #17120a; font: 600 16px/1 var(--font-sans); cursor: pointer; }
-    .app-install:hover, .app-install:focus-visible { filter: brightness(.9); outline: 0; }
     .app-done { border-color: var(--ok); } .app-done h2 { color: var(--ok); }
-    .app-key { display: inline-block; padding: 1px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--kbd); font: 500 14px/1.5 var(--font-sans); }
-    .app-note { margin-top: 22px; color: var(--soft); font: 400 14px/1.6 var(--font-sans); }
-    @media (max-width: 560px) { .app-hero { flex-direction: column; align-items: flex-start; gap: 16px; } .app-hero img { width: 76px; height: 76px; border-radius: 18px; } }
+    .app-key { display: inline-block; padding: 1px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--kbd); font: 600 13px/1.45 var(--font-sans); color: var(--ink); }
+    .app-note { margin-top: 22px; color: var(--soft); font: 400 13.5px/1.6 var(--font-sans); }
+
+    @media (max-width: 640px) {
+      .app-hero { flex-direction: column; align-items: flex-start; gap: 16px; }
+      .app-hero img { width: 76px; height: 76px; border-radius: 18px; }
+      .app-shots { grid-template-columns: 1fr; }
+      .app-qr-card { flex-direction: column; align-items: flex-start; }
+    }
   </style>
 </head>
 <body>
-<header style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px clamp(16px,4vw,40px);border-bottom:1px solid var(--border-subtle)">
+<header class="app-header">
   <a href="index.html" style="display:flex;align-items:center;gap:12px;color:var(--text);text-decoration:none">
     <span class="brand-icon" aria-hidden="true">♞</span>
     <strong style="font:600 18px/1 var(--font-serif)">Chess Coach</strong>
   </a>
   <a href="index.html" style="color:var(--text-muted);font-size:14px;text-decoration:none">← Back to the coach</a>
 </header>
-  <main class="app-page">
-    <section class="app-hero">
-      <img src="app-icons/icon-192.png" alt="" width="96" height="96">
-      <div>
-        <h1>Chess Coach on your phone</h1>
-        <p>Your openings, tactics, bots and stats on your home screen, working even with no signal. Free, and no app store needed.</p>
+
+<main class="app-page">
+  <section class="app-hero">
+    <img src="app-icons/icon-192.png" alt="" width="96" height="96">
+    <div>
+      <h1>Chess Coach</h1>
+      <p>Your personal openings, tactics lab, ghost bots, and Chess.com/Lichess stats — right on your home screen, even offline.</p>
+      <div class="app-badges">
+        <span class="app-badge">✓ Free forever</span>
+        <span class="app-badge">✈ Works offline</span>
+        <span class="app-badge">⚡ No app store needed</span>
       </div>
-    </section>
+    </div>
+  </section>
 
+  <div class="app-cta-row">
     <button class="app-install" type="button" data-pwa-install>⬇ Install App</button>
+    <a class="app-open" href="index.html">Open in browser →</a>
+  </div>
 
-    <section class="app-card app-done" data-pwa-installed hidden>
-      <h2>You're in the app</h2>
-      <p>Chess Coach is installed on this device. The whole coach is saved here and works offline.</p>
-    </section>
+  <section class="app-card app-done" data-pwa-installed hidden>
+    <h2>You're in the app</h2>
+    <p>Chess Coach is installed on this device. The whole coach is saved locally and works offline.</p>
+  </section>
 
-    <section class="app-card" data-pwa-ios hidden>
-      <h2>On iPhone or iPad</h2>
-      <ol>
-        <li><strong>Safari:</strong> tap <span class="app-key">⋯</span> next to the address bar, then <span class="app-key">Share</span>.<br><strong>Chrome:</strong> tap the <span class="app-key">Share</span> icon (square with an arrow) in the address bar, or <span class="app-key">⋯</span> → <span class="app-key">Share</span>.</li>
-        <li>Scroll down the list and tap <span class="app-key">Add to Home Screen</span>.</li>
-        <li>Leave <span class="app-key">Open as Web App</span> switched on, then tap <span class="app-key">Add</span>.</li>
-      </ol>
-      <p class="app-note" style="margin-top:12px">On older iPhones Safari shows the Share button directly in its toolbar. Chrome needs iOS 16.4 or later.</p>
-    </section>
+  <section class="app-shots" aria-label="App preview">
+    <div class="app-shot">
+      <div class="shot-notch"></div>
+      <div class="shot-screen">
+        <div>
+          <div class="shot-kicker">Overview</div>
+          <div class="shot-big">Coach's Report</div>
+        </div>
+        <div class="shot-bars">
+          <div class="shot-bar"><span style="width:74%"></span></div>
+          <div class="shot-bar"><span style="width:58%;background:var(--amber)"></span></div>
+          <div class="shot-bar"><span style="width:41%;background:var(--rose)"></span></div>
+        </div>
+        <div class="shot-sub">Switch to any Chess.com or Lichess username in one tap.</div>
+      </div>
+      <div class="shot-cap">Personal Stats</div>
+    </div>
 
-    <section class="app-card" data-pwa-android hidden>
-      <h2>On Android</h2>
-      <ol>
-        <li>Open this page in <strong>Chrome</strong>.</li>
-        <li>Tap the <span class="app-key">⋮</span> menu at the top right.</li>
-        <li>Tap <span class="app-key">Install app</span>. Depending on your Chrome version it may say <span class="app-key">Install and create shortcut</span> or <span class="app-key">Add to Home screen</span>.</li>
-      </ol>
-    </section>
+    <div class="app-shot">
+      <div class="shot-notch"></div>
+      <div class="shot-screen">
+        <div>
+          <div class="shot-kicker">Tactics Lab</div>
+          <div class="shot-mini-board" aria-hidden="true">
+            <span class="l">♜</span><span class="d"></span><span class="l">♚</span><span class="d"></span>
+            <span class="d"></span><span class="l">♟</span><span class="d"></span><span class="l"></span>
+            <span class="l"></span><span class="d">♕</span><span class="l"></span><span class="d"></span>
+            <span class="d"></span><span class="l"></span><span class="d">♘</span><span class="l"></span>
+          </div>
+        </div>
+        <div class="shot-sub">Interactive walnut board with sound, haptics &amp; hints.</div>
+      </div>
+      <div class="shot-cap">Drill Your Games</div>
+    </div>
 
-    <section class="app-card" data-pwa-desktop hidden>
-      <h2>On your phone</h2>
-      <p>Open <strong>saumitraphatak.github.io/chess-coach/site/app.html</strong> on your phone and follow the steps there. On a computer, Chrome and Edge show an install icon at the right end of the address bar.</p>
-    </section>
+    <div class="app-shot">
+      <div class="shot-notch"></div>
+      <div class="shot-screen">
+        <div>
+          <div class="shot-kicker">Ghost &amp; Arena</div>
+          <div class="shot-big">Play Your Ghost</div>
+        </div>
+        <div class="shot-sub">Battle bots modeled on your real opening book and play style, or pit rivals head-to-head.</div>
+      </div>
+      <div class="shot-cap">Bot Arena &amp; Wrapped</div>
+    </div>
+  </section>
 
-    <section class="app-card">
-      <h2>What you get</h2>
-      <ul>
-        <li>The full coach: overview, openings, Tactics Lab, bots and stats, saved for offline use.</li>
-        <li>Opens full-screen from your home screen, like any other app.</li>
-        <li>Updates arrive the next time you open it online.</li>
-        <li>Looking up another player's games needs an internet connection; the live Stockfish engine only runs on your Mac.</li>
-      </ul>
-    </section>
+  <section class="app-card" data-pwa-ios hidden>
+    <h2>On iPhone or iPad</h2>
+    <ol>
+      <li><strong>Safari:</strong> tap <span class="app-key">⋯</span> next to the address bar, then <span class="app-key">Share</span>.<br><strong>Chrome:</strong> tap the <span class="app-key">Share</span> icon (square with an arrow) in the address bar, or <span class="app-key">⋯</span> → <span class="app-key">Share</span>.</li>
+      <li>Scroll down the list and tap <span class="app-key">Add to Home Screen</span>.</li>
+      <li>Leave <span class="app-key">Open as Web App</span> switched on, then tap <span class="app-key">Add</span>.</li>
+    </ol>
+    <p class="app-note" style="margin-top:12px">On older iPhones Safari shows the Share button directly in its toolbar. Chrome needs iOS 16.4 or later.</p>
+  </section>
 
-    <p class="app-note">Chess Coach is a web app: it installs straight from the browser and takes very little space. To remove it, press and hold its icon and choose Remove.</p>
-  </main>
+  <section class="app-card" data-pwa-android hidden>
+    <h2>On Android</h2>
+    <ol>
+      <li>Open this page in <strong>Chrome</strong>.</li>
+      <li>Tap the <span class="app-key">⋮</span> menu at the top right.</li>
+      <li>Tap <span class="app-key">Install app</span> (or <span class="app-key">Add to Home screen</span>).</li>
+    </ol>
+  </section>
+
+  <section class="app-card app-qr-card">
+    <img src="app-icons/app-qr.svg" alt="QR code to open Chess Coach on your phone" width="124" height="124">
+    <div class="app-qr-body">
+      <h2>Scan to open on your phone</h2>
+      <p>Point your phone camera at this code to jump straight to this install page — handy on desktop or at a chess club.</p>
+      <button type="button" class="app-copy" data-pwa-copy="https://saumitraphatak.github.io/chess-coach/site/app.html">📋 Copy install link</button>
+    </div>
+  </section>
+
+  <section class="app-card">
+    <h2>What you get</h2>
+    <ul>
+      <li>The full coach: overview, openings, Tactics Lab, Game Theater, Ghost Bots, Bot Arena, and Career Wrapped saved for offline use.</li>
+      <li>Opens full-screen from your home screen with tactile move sounds and haptics.</li>
+      <li>Updates arrive automatically with a one-tap refresh toast when online.</li>
+      <li>Looking up another player's games needs an internet connection; the live Stockfish engine only runs on your Mac.</li>
+    </ul>
+  </section>
+
+  <p class="app-note">Chess Coach is a lightweight web app: it installs straight from the browser and uses very little storage. To remove it anytime, press and hold its home-screen icon and choose Remove.</p>
+</main>
 
 </body>
 </html>

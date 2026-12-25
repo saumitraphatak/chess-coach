@@ -376,6 +376,15 @@ window.ChessUI = (function () {
   }
 
   function playSound(kind) {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      try {
+        if (kind === "mate") navigator.vibrate([30, 40, 30, 40, 50]);
+        else if (kind === "check") navigator.vibrate([18, 36, 18]);
+        else if (kind === "capture") navigator.vibrate(20);
+        else if (kind === "castle") navigator.vibrate([12, 28, 12]);
+        else navigator.vibrate(8);
+      } catch (e) { /* ignore vibration errors */ }
+    }
     if (soundMuted) return;
     const ctx = getAudioCtx();
     if (!ctx) return;

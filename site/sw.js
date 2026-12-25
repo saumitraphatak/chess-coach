@@ -8,7 +8,7 @@
  *
  * Bump VERSION to make installed copies re-download everything.
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `chess-coach-${VERSION}`;
 const FONT_CACHE = 'chess-coach-fonts-v1';
 const SITE = 'https://saumitraphatak.github.io/chess-coach/site/';          // the live address; sitemap URLs are mapped onto wherever this runs
@@ -38,6 +38,7 @@ const CORE = [
   "app-icons/icon-512.png",
   "app-icons/apple-touch-icon.png",
   "app-icons/favicon-32.png",
+  "app-icons/app-qr.svg",
 ];
 
 const ROOT = new URL('./', self.location).href;
@@ -88,8 +89,12 @@ self.addEventListener('install', (event) => {
     const cache = await caches.open(CACHE);
     await Promise.all(CORE.map((u) => save(cache, new URL(u, ROOT).href)));
     await warm(cache);
-    await self.skipWaiting();
+    if (!self.registration.active) await self.skipWaiting();
   })());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
