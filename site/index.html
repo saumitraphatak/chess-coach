@@ -14,13 +14,14 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Chess Coach" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-  <script src="pwa.js" data-root="./" defer></script>
+  <script src="pwa.js" data-root="./" defer data-banner data-banner-title="Chess Coach" data-banner-text="Free app · works offline" data-banner-icon="app-icons/icon-192.png" data-banner-href="app.html" data-banner-bg="#1a1612" data-banner-fg="#f3ece1" data-banner-accent="#d4a853" data-banner-accent-fg="#17120a"></script>
   <!-- /pwa -->
 </head>
 <body>
   <div class="mobile-topbar">
     <button class="hamburger" id="nav-toggle" aria-label="Open navigation" aria-expanded="false">☰</button>
     <span class="mobile-title">♞ Chess Coach</span>
+    <a class="mobile-app-link" href="app.html" data-pwa-cta style="margin-left:auto;padding:7px 12px;border-radius:999px;background:var(--gold-grad);color:#17120a;font-weight:700;font-size:13px;text-decoration:none">📲 App</a>
   </div>
   <div class="nav-scrim" id="nav-scrim"></div>
   <div class="app-shell">
@@ -123,7 +124,7 @@
           <span id="engine-pill-text">Stockfish 19 + Full Archive</span>
         </div>
         <div class="meta-small" id="sidebar-meta">12,844 standard games</div>
-        <a class="meta-small app-link" href="app.html" style="display:inline-block;margin-top:8px;color:var(--amber);text-decoration:none">📲 Install as a phone app</a>
+        <a class="app-link" href="app.html" data-pwa-cta style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--gold-grad);color:#17120a;font-weight:700;font-size:13px;text-decoration:none">📲 Get the phone app</a>
       </div>
     </aside>
 
