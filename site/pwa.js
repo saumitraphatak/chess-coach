@@ -50,37 +50,55 @@
   function key(icon, label) { return '<span class="pp-key">' + (icon ? ICON[icon] : '') + (label ? '<span>' + label + '</span>' : '') + '</span>'; }
   function steps(list) { return '<ol class="pp-steps">' + list.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol>'; }
 
+  // Small drawings of the browser controls, so visitors can match what they see.
+  function host() { return location.host.replace(/^www\./, ''); }
+  function mockSafari() {
+    return '<div class="pp-mock pp-mock-bar" aria-hidden="true"><span class="pp-m-btn">‹</span>' +
+      '<span class="pp-m-url">' + host() + '</span><span class="pp-m-btn pp-hl">' + ICON.dots + '</span></div>';
+  }
+  function mockChrome() {
+    return '<div class="pp-mock pp-mock-bar" aria-hidden="true"><span class="pp-m-url">' + host() + '</span>' +
+      '<span class="pp-m-btn pp-hl">' + ICON.share + '</span></div>';
+  }
+  function mockRow(icon, label) {
+    return '<div class="pp-mock pp-mock-row" aria-hidden="true"><span>' + label + '</span><span class="pp-hl pp-m-ico">' + ICON[icon] + '</span></div>';
+  }
+
   function panelBody(name, url) {
     if (deferred && !isIOS) {
       return '<button type="button" class="pp-install" data-pwa-install-now>📲 Install ' + name + '</button>' +
         '<p class="pp-small">One tap. It appears on your home screen like any other app.</p>';
     }
-    if (isIOS) {
-      if (browser === 'safari') {
-        return steps([
-          'Tap ' + key('dots') + ' next to the address bar at the bottom of the screen <em>(on older iPhones, tap ' + key('share') + ' in the toolbar and skip to step 3)</em>',
-          'Tap ' + key('share', 'Share'),
-          'Scroll down and tap ' + key('add', 'Add to Home Screen'),
-          'Tap <strong>Add</strong> in the top corner'
-        ]) + '<div class="pp-pointer pp-pointer-down" aria-hidden="true">The ' + ICON.dots + ' button is down here ↓</div>';
-      }
+    if (isIOS && browser === 'safari') {
       return steps([
-        'Tap ' + key('share') + ' in the address bar ' + (browser === 'chrome' ? '(or ' + key('dots') + ' → <strong>Share</strong>)' : '(or the menu → <strong>Share</strong>)'),
-        'Scroll down and tap ' + key('add', 'Add to Home Screen'),
-        'Tap <strong>Add</strong>'
+        'Tap the <strong>⋯</strong> button beside the address bar at the bottom of Safari' + mockSafari() +
+          '<em>Don’t see the bar? Scroll up a little. On older iPhones, tap ' + key('share') + ' instead and go to step 3.</em>',
+        'Tap <strong>Share</strong>' + mockRow('share', 'Share'),
+        'Scroll down the list and tap <strong>Add to Home Screen</strong>' + mockRow('add', 'Add to Home Screen'),
+        'Tap <strong>Add</strong> at the top right. Done!'
+      ]);
+    }
+    if (isIOS) {
+      return steps([
+        'Tap the <strong>Share</strong> button in the address bar' + mockChrome() +
+          '<em>Not there? Tap ⋯ and then Share.</em>',
+        'Scroll down the list and tap <strong>Add to Home Screen</strong>' + mockRow('add', 'Add to Home Screen'),
+        'Tap <strong>Add</strong>. Done!'
       ]);
     }
     if (isAndroid) {
       return steps([
         'Tap ' + key('kebab') + ' at the top right of Chrome',
-        'Tap ' + key('add', 'Install app') + ' <em>(may say “Install and create shortcut” or “Add to Home screen”)</em>',
-        'Tap <strong>Install</strong>'
+        'Tap <strong>Install app</strong>' + mockRow('add', 'Install app') +
+          '<em>It may say “Install and create shortcut” or “Add to Home screen”.</em>',
+        'Tap <strong>Install</strong>. Done!'
       ]);
     }
     return '<p class="pp-text">Open this page on your phone and you’ll see a one-tap install button (Android) or three quick steps (iPhone).</p>' +
       '<button type="button" class="pp-install pp-copy" data-pwa-copy="' + url + '">📋 Copy the link to send to your phone</button>' +
       '<p class="pp-small">On a computer, Chrome and Edge can also install it: look for the install icon at the right end of the address bar.</p>';
   }
+
 
   var panelCss = false;
   function renderPanels() {
@@ -108,11 +126,18 @@
           '.pp-install:hover{filter:brightness(.93)}' +
           '.pp-copy{font-size:15px;padding:12px 20px}' +
           '.pp-small,.pp-text{margin:12px 0 0;font-size:14px;line-height:1.6;opacity:.8}.pp-text{font-size:16px;opacity:1;margin-top:0}' +
-          '.pp-pointer{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700;font-size:14px;color:var(--pp-accent)}' +
-          '.pp-pointer-down{animation:pp-bob 1.4s ease-in-out infinite}@keyframes pp-bob{50%{transform:translateY(6px)}}' +
+          '.pp-mock{display:flex;align-items:center;gap:8px;margin:10px 0 6px;padding:7px 8px;border-radius:14px;background:var(--pp-key);border:1px solid var(--pp-border);max-width:330px;font-size:14px}' +
+          '.pp-mock-bar .pp-m-url{flex:1;text-align:center;padding:6px 10px;border-radius:999px;background:var(--pp-bg);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+          '.pp-m-btn{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-size:22px;line-height:1;flex:none}' +
+          '.pp-mock-row{justify-content:space-between;padding:10px 14px;font-weight:600}' +
+          '.pp-m-ico{display:grid;place-items:center;width:30px;height:30px;border-radius:8px}' +
+          '.pp-hl{background:var(--pp-accent);color:var(--pp-accent-fg);box-shadow:0 0 0 0 var(--pp-accent);animation:pp-ring 1.8s ease-out infinite}' +
+          '@keyframes pp-ring{0%{box-shadow:0 0 0 0 var(--pp-accent)}70%,100%{box-shadow:0 0 0 9px transparent}}' +
+          '.pp-steps em{display:block;margin-top:2px}' +
+          '@media (max-width:520px){.pp-head img{width:46px;height:46px}.pp-head h2{font-size:20px}.pp-head p{font-size:13px}.pp-steps li{font-size:15px}}' +
           '.pp-x{display:block;margin:14px 0 -8px auto;border:0;background:none;color:inherit;opacity:.55;font-size:13px;font-family:inherit;cursor:pointer;padding:6px}' +
           '.pp-flash{animation:pp-flash 1.6s ease-out}@keyframes pp-flash{0%,30%{box-shadow:0 0 0 4px var(--pp-accent),0 10px 30px rgba(0,0,0,.1)}100%{box-shadow:0 10px 30px rgba(0,0,0,.1)}}' +
-          '@media (prefers-reduced-motion:reduce){.pp-pointer-down,.pp-flash{animation:none}}@media print{[data-pwa-panel]{display:none}}';
+          '@media (prefers-reduced-motion:reduce){.pp-hl,.pp-flash{animation:none}}@media print{[data-pwa-panel]{display:none}}';
         document.head.appendChild(css);
       }
       var vars = { '--pp-bg': d.bg || '#ffffff', '--pp-fg': d.fg || '#1c1c1a', '--pp-accent': d.accent || '#9a3833', '--pp-accent-fg': d.accentFg || '#ffffff', '--pp-border': d.border || 'rgba(0,0,0,.12)', '--pp-key': d.key || 'rgba(0,0,0,.05)', '--pp-font': d.font || 'inherit' };
