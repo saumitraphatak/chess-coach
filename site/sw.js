@@ -31,6 +31,7 @@ const CORE = [
   "extras.js",
   "live-loader.js",
   "chat.js",
+  "endgames.js",
   "app.js",
   "pwa.js",
   "manifest.webmanifest",

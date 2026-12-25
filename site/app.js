@@ -356,6 +356,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     else if (currentPage === "rivals" && window.ChessExtras) window.ChessExtras.renderRivalsPage(root);
     else if (currentPage === "wrapped" && window.ChessExtras) window.ChessExtras.renderWrappedPage(root);
     else if (currentPage === "coach" && window.ChessCoachChat) window.ChessCoachChat.renderPage(root, navigate);
+    else if (currentPage === "endgames" && window.ChessEndgames) window.ChessEndgames.renderPage(root);
   }
 
   /* ---- Activity heatmap (day x hour) ---- */
@@ -3063,6 +3064,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     } catch (e) { playbookState.committed = new Set(); }
     if (window.ChessExtras && window.ChessExtras.resetState) window.ChessExtras.resetState();
     if (window.ChessCoachChat && window.ChessCoachChat.resetState) window.ChessCoachChat.resetState();
+    if (window.ChessEndgames && window.ChessEndgames.resetState) window.ChessEndgames.resetState();
     syncSidebarAndSwitcher();
     render();
   }
