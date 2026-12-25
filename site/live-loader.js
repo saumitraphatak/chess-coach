@@ -1182,6 +1182,23 @@
       },
     };
 
+    // Fetch official live current/peak ratings (covers games outside the selected window or recent unarchived updates).
+    try {
+      const liveStats = await fetchJson(`${API}/player/${encodeURIComponent(uLower)}/stats`);
+      if (liveStats) {
+        for (const fmt of ["rapid", "blitz", "bullet"]) {
+          const s = liveStats[`chess_${fmt}`];
+          if (!s) continue;
+          if (s.last && typeof s.last.rating === "number") {
+            full.formats[fmt].current_rating = s.last.rating;
+          }
+          if (s.best && typeof s.best.rating === "number") {
+            full.formats[fmt].peak_rating = Math.max(full.formats[fmt].peak_rating || 0, s.best.rating);
+          }
+        }
+      }
+    } catch (e) { /* best effort — fall back to archive-derived ratings */ }
+
     const highlights = buildHighlights(games);
     const activity = buildActivity(games);
     const brilliance = buildBrillianceMates(games);
@@ -1381,6 +1398,15 @@
         bullet: analyzeFormat(games.filter((g) => g.tc === "bullet")),
       },
     };
+
+    if (profile && profile.perfs) {
+      for (const fmt of ["rapid", "blitz", "bullet"]) {
+        const perf = profile.perfs[fmt];
+        if (perf && typeof perf.rating === "number") {
+          full.formats[fmt].current_rating = perf.rating;
+        }
+      }
+    }
 
     const highlights = buildHighlights(games);
     const activity = buildActivity(games);

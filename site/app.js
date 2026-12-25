@@ -2814,10 +2814,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     const clean = String(username || "").trim();
     if (!clean) return;
     const plat = platform === "lichess" ? "lichess" : "chesscom";
-    if (plat === "chesscom" && clean.toLowerCase() === defaultBundle.username.toLowerCase()) {
-      resetToDefaultProfile();
-      return;
-    }
+    // Always fetch live data even for the default username; "Back to demo" restores the cached snapshot.
     const psProg = document.getElementById("ps-progress-wrap");
     const psFill = document.getElementById("ps-fill");
     const psStatus = document.getElementById("ps-status");
@@ -2898,7 +2895,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
   try {
     const params = new URLSearchParams(window.location.search);
     const qUser = params.get("user");
-    if (qUser && qUser.toLowerCase() !== defaultBundle.username.toLowerCase()) {
+    if (qUser) {
       const qRange = params.get("range") != null ? parseInt(params.get("range"), 10) : 12;
       const qSite = params.get("site") === "lichess" ? "lichess" : "chesscom";
       const inEl = document.getElementById("ps-username");
