@@ -97,7 +97,7 @@
       return stepsHtml([
         'Tap ' + keyChip('kebab', '') + ' at the top right of Chrome.',
         'Tap <strong>Install app</strong>' + mockRow('add', 'Install app') +
-          '<em>It may say “Add to Home screen”.</em>',
+          '<em>Newer Chrome calls it “Install and create shortcut”; older versions say “Add to Home screen”.</em>',
         'Tap <strong>Install</strong>. Done!'
       ]);
     }
@@ -322,6 +322,10 @@
       e.preventDefault();
       triggerInstall();
     }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeModal();
   });
 
   window.addEventListener('beforeinstallprompt', function (e) {
