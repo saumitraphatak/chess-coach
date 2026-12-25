@@ -1,6 +1,7 @@
-/* Installable-app support: registers the service worker and provides a clear,
- * obvious "Install App" button everywhere (mobile top bar, sidebar, top card,
- * bottom banner, and app.html). Tapping it triggers the native one-tap install
+/* Installable-app support, shared by Siyahi, Curious Writings, AMO Toolkit and Chess Coach
+ * (design from Gemini's Chess Coach version, 512e9fa; colours come from the page's
+ * <section data-pwa-panel data-bg data-fg data-accent ...>). Registers the service worker and
+ * provides an obvious "Install App" button (hero/top bar, top card, and app.html). Tapping it triggers the native one-tap install
  * dialog on Android/Chrome/Edge, or opens a clean visual step-by-step sheet on
  * iPhone, in-app browsers, and other browsers that don't expose a prompt. */
 (function () {
@@ -33,7 +34,7 @@
   function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
   function show(sel, on) { each(sel, function (el) { el.hidden = !on; }); }
 
-  function host() { return location.host ? location.host.replace(/^www\./, '') : 'chess-coach'; }
+  function host() { return location.host ? location.host.replace(/^www\./, '') : 'this site'; }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -113,39 +114,39 @@
     var css = document.createElement('style');
     css.textContent =
       '[data-pwa-panel]{scroll-margin-top:90px}' +
-      '.pp-card{position:relative;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 18px;border-radius:16px;border:1px solid var(--pp-border,rgba(212,168,83,.35));background:var(--pp-bg,#1d1914);color:var(--pp-fg,#f3ece1);box-shadow:0 8px 24px rgba(0,0,0,.22);font-family:var(--pp-font,inherit)}' +
+      '.pp-card{position:relative;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 18px;border-radius:16px;border:1px solid var(--pp-border);background:var(--pp-bg);color:var(--pp-fg);box-shadow:0 8px 24px rgba(0,0,0,.14);font-family:var(--pp-font,inherit)}' +
       '.pp-left{display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 220px}' +
       '.pp-left img{width:46px;height:46px;border-radius:12px;flex:none;box-shadow:0 4px 12px rgba(0,0,0,.25)}' +
-      '.pp-left h2{margin:0;font-size:17px;line-height:1.2;color:var(--pp-fg,#f3ece1)}' +
+      '.pp-left h2{margin:0;font-size:17px;line-height:1.2;color:var(--pp-fg)}' +
       '.pp-left p{margin:3px 0 0;font-size:13px;line-height:1.35;opacity:.76}' +
       '.pp-actions{display:flex;align-items:center;gap:8px;flex:none}' +
-      '.pp-install{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 22px;border:0;border-radius:999px;background:var(--pp-accent,#d4a853);color:var(--pp-accent-fg,#17120a);font-weight:800;font-size:15px;line-height:1;font-family:inherit;cursor:pointer;box-shadow:0 6px 18px rgba(212,168,83,.32);white-space:nowrap}' +
+      '.pp-install{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 22px;border:0;border-radius:999px;background:var(--pp-accent);color:var(--pp-accent-fg);font-weight:800;font-size:15px;line-height:1;font-family:inherit;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.18);white-space:nowrap}' +
       '.pp-install:hover,.pp-install:focus-visible{filter:brightness(.94);outline:0}' +
-      '.pp-dismiss{width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.06);color:inherit;opacity:.68;font-size:16px;cursor:pointer}' +
-      '.pp-dismiss:hover{opacity:1;background:rgba(255,255,255,.12)}' +
+      '.pp-dismiss{width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--pp-key);color:inherit;opacity:.68;font-size:16px;cursor:pointer}' +
+      '.pp-dismiss:hover{opacity:1}' +
       '.pp-modal-wrap{position:fixed;inset:0;z-index:10050;background:rgba(8,7,6,.72);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);display:flex;align-items:flex-end;justify-content:center;padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom,16px))}' +
       '@media(min-width:600px){.pp-modal-wrap{align-items:center}}' +
-      '.pp-modal{width:100%;max-width:440px;max-height:88vh;overflow-y:auto;border-radius:20px;border:1px solid rgba(212,168,83,.38);background:#1b1713;color:#f3ece1;padding:22px 20px 20px;box-shadow:0 24px 60px rgba(0,0,0,.55);font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif)}' +
+      '.pp-modal{width:100%;max-width:440px;max-height:88vh;overflow-y:auto;border-radius:20px;border:1px solid var(--pp-border);background:var(--pp-bg);color:var(--pp-fg);padding:22px 20px 20px;box-shadow:0 24px 60px rgba(0,0,0,.45);font-family:var(--pp-font,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif)}' +
       '.pp-modal-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}' +
       '.pp-modal-head img{width:48px;height:48px;border-radius:12px;flex:none}' +
-      '.pp-modal-head h3{margin:0;font-size:19px;line-height:1.2;color:#f3ece1}' +
+      '.pp-modal-head h3{margin:0;font-size:19px;line-height:1.2;color:var(--pp-fg)}' +
       '.pp-modal-head p{margin:3px 0 0;font-size:13px;opacity:.75}' +
-      '.pp-modal-x{margin-left:auto;width:34px;height:34px;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:#f3ece1;font-size:18px;cursor:pointer;display:grid;place-items:center;flex:none}' +
+      '.pp-modal-x{margin-left:auto;width:34px;height:34px;border:0;border-radius:50%;background:var(--pp-key);color:var(--pp-fg);font-size:18px;cursor:pointer;display:grid;place-items:center;flex:none}' +
       '.pp-steps{margin:0;padding:0;list-style:none;counter-reset:pp}' +
-      '.pp-steps li{counter-increment:pp;position:relative;padding:10px 0 10px 40px;font-size:15px;line-height:1.5;border-top:1px solid rgba(255,255,255,.08)}' +
+      '.pp-steps li{counter-increment:pp;position:relative;padding:10px 0 10px 40px;font-size:15px;line-height:1.5;border-top:1px solid var(--pp-border)}' +
       '.pp-steps li:first-child{border-top:0}' +
-      '.pp-steps li:before{content:counter(pp);position:absolute;left:0;top:10px;width:28px;height:28px;border-radius:50%;background:#d4a853;color:#17120a;display:grid;place-items:center;font-weight:800;font-size:14px}' +
+      '.pp-steps li:before{content:counter(pp);position:absolute;left:0;top:10px;width:28px;height:28px;border-radius:50%;background:var(--pp-accent);color:var(--pp-accent-fg);display:grid;place-items:center;font-weight:800;font-size:14px}' +
       '.pp-steps em{display:block;margin-top:3px;opacity:.72;font-size:13px;font-style:normal}' +
-      '.pp-key{display:inline-flex;align-items:center;gap:5px;vertical-align:middle;padding:2px 8px;margin:0 2px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);font-weight:600;font-size:13.5px;line-height:1.3}' +
-      '.pp-mock{display:flex;align-items:center;gap:8px;margin:8px 0 4px;padding:6px 8px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);max-width:300px;font-size:13px}' +
-      '.pp-mock-bar .pp-m-url{flex:1;text-align:center;padding:5px 10px;border-radius:999px;background:#110f0d;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.pp-key{display:inline-flex;align-items:center;gap:5px;vertical-align:middle;padding:2px 8px;margin:0 2px;border-radius:8px;border:1px solid var(--pp-border);background:var(--pp-key);font-weight:600;font-size:13.5px;line-height:1.3}' +
+      '.pp-mock{display:flex;align-items:center;gap:8px;margin:8px 0 4px;padding:6px 8px;border-radius:12px;background:var(--pp-key);border:1px solid var(--pp-border);max-width:300px;font-size:13px}' +
+      '.pp-mock-bar .pp-m-url{flex:1;text-align:center;padding:5px 10px;border-radius:999px;background:var(--pp-bg);opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
       '.pp-m-btn{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;font-size:18px;line-height:1;flex:none}' +
       '.pp-mock-row{justify-content:space-between;padding:8px 12px;font-weight:600}' +
       '.pp-m-ico{display:grid;place-items:center;width:28px;height:28px;border-radius:8px}' +
-      '.pp-hl{background:#d4a853;color:#17120a;box-shadow:0 0 0 0 rgba(212,168,83,.7);animation:pp-ring 1.8s ease-out infinite}' +
-      '@keyframes pp-ring{0%{box-shadow:0 0 0 0 rgba(212,168,83,.65)}70%,100%{box-shadow:0 0 0 9px transparent}}' +
-      '.pp-copy-btn{width:100%;margin-top:12px;padding:12px 16px;border:1px solid rgba(212,168,83,.45);border-radius:12px;background:rgba(212,168,83,.14);color:#f3ece1;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit}' +
-      '.pp-done-btn{width:100%;margin-top:14px;padding:13px 16px;border:0;border-radius:12px;background:#d4a853;color:#17120a;font-weight:800;font-size:15px;cursor:pointer;font-family:inherit}' +
+      '.pp-hl{background:var(--pp-accent);color:var(--pp-accent-fg);box-shadow:0 0 0 0 var(--pp-accent);animation:pp-ring 1.8s ease-out infinite}' +
+      '@keyframes pp-ring{0%{box-shadow:0 0 0 0 var(--pp-accent)}70%,100%{box-shadow:0 0 0 9px transparent}}' +
+      '.pp-copy-btn{width:100%;margin-top:12px;padding:12px 16px;border:1px solid var(--pp-accent);border-radius:12px;background:var(--pp-key);color:var(--pp-fg);font-weight:700;font-size:14px;cursor:pointer;font-family:inherit}' +
+      '.pp-done-btn{width:100%;margin-top:14px;padding:13px 16px;border:0;border-radius:12px;background:var(--pp-accent);color:var(--pp-accent-fg);font-weight:800;font-size:15px;cursor:pointer;font-family:inherit}' +
       '.pp-text{margin:0 0 10px;font-size:15px;line-height:1.5;opacity:.92}' +
       '.pp-small{margin:10px 0 0;font-size:13px;line-height:1.45;opacity:.72}' +
       '@media(max-width:520px){.pp-card{padding:12px 14px}.pp-actions{width:100%}.pp-install{flex:1;padding:13px 16px;font-size:15px}}' +
@@ -154,21 +155,27 @@
     document.head.appendChild(css);
   }
 
+  // Colours for the card and the sheet, from the page's data-pwa-panel attributes.
+  function themeStyle(d) {
+    var vars = {
+      '--pp-bg': d.bg || '#1d1914',
+      '--pp-fg': d.fg || '#f3ece1',
+      '--pp-accent': d.accent || '#d4a853',
+      '--pp-accent-fg': d.accentFg || '#17120a',
+      '--pp-border': d.border || 'rgba(212,168,83,.35)',
+      '--pp-key': d.key || 'rgba(255,255,255,.07)',
+      '--pp-font': d.font || 'inherit'
+    };
+    return Object.keys(vars).map(function (k) { return k + ':' + vars[k]; }).join(';');
+  }
+
   function renderPanels() {
     ensureStyles();
     each('[data-pwa-panel]', function (el) {
       if (standalone || dismissedFor(PANEL_KEY, 1)) { el.hidden = true; return; }
       var d = el.dataset;
-      var vars = {
-        '--pp-bg': d.bg || '#1d1914',
-        '--pp-fg': d.fg || '#f3ece1',
-        '--pp-accent': d.accent || '#d4a853',
-        '--pp-accent-fg': d.accentFg || '#17120a',
-        '--pp-border': d.border || 'rgba(212,168,83,.35)',
-        '--pp-font': d.font || 'inherit'
-      };
-      var style = Object.keys(vars).map(function (k) { return k + ':' + vars[k]; }).join(';');
-      var name = d.name || 'Chess Coach';
+      var style = themeStyle(d);
+      var name = d.name || 'the app';
       var sub = (deferred && !isIOS)
         ? 'One tap to add to your home screen · Works offline · Free'
         : isInApp
@@ -199,9 +206,9 @@
     closeModal();
     var panel = document.querySelector('[data-pwa-panel]');
     var d = (panel && panel.dataset) || {};
-    var name = d.name || 'Chess Coach';
+    var name = d.name || document.title.split(/[|—-]/)[0].trim() || 'the app';
     var url = d.url || location.href;
-    var icon = d.icon || new URL('app-icons/icon-192.png', root).href;
+    var icon = d.icon || '';
 
     var wrap = document.createElement('div');
     wrap.id = 'pwa-install-modal';
@@ -209,10 +216,11 @@
     wrap.setAttribute('role', 'dialog');
     wrap.setAttribute('aria-modal', 'true');
     wrap.setAttribute('aria-label', 'Install ' + name);
+    wrap.setAttribute('style', themeStyle(d));
     wrap.innerHTML =
       '<div class="pp-modal">' +
         '<div class="pp-modal-head">' +
-          '<img alt="" src="' + esc(icon) + '">' +
+          (icon ? '<img alt="" src="' + esc(icon) + '">' : '') +
           '<div><h3>Install ' + esc(name) + '</h3><p>Free · Works offline · No app store</p></div>' +
           '<button type="button" class="pp-modal-x" data-pwa-modal-close aria-label="Close">✕</button>' +
         '</div>' +
@@ -280,7 +288,7 @@
       '<div class="pb-txt"><strong></strong><span></span></div>' +
       '<button class="pb-go" type="button" data-pwa-cta>Install App</button>' +
       '<button class="pb-x" type="button" aria-label="Not now">✕</button>';
-    el.querySelector('strong').textContent = d.bannerTitle || 'Install Chess Coach';
+    el.querySelector('strong').textContent = d.bannerTitle || 'Install the app';
     el.querySelector('.pb-txt span').textContent = d.bannerText || 'Free · Works offline · Home screen';
     el.querySelector('.pb-x').addEventListener('click', function () { remember(BANNER_KEY); hideBanner(); });
     document.body.appendChild(el);
