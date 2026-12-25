@@ -1,0 +1,39 @@
+{
+  "id": "./",
+  "name": "Chess Coach — Saumitra Phatak",
+  "short_name": "Chess Coach",
+  "description": "A personal chess coach built from 12,844 analyzed games: openings, tactics, bots and stats. Works offline.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#110f0d",
+  "theme_color": "#110f0d",
+  "categories": [
+    "games",
+    "education",
+    "sports"
+  ],
+  "icons": [
+    {
+      "src": "app-icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "app-icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "app-icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

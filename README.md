@@ -84,3 +84,16 @@ To push to GitHub (once you've created an empty repo there):
 git remote add origin https://github.com/<you>/chess-coach.git
 git push -u origin main
 ```
+
+## Phone app
+
+The site installs as an app on a phone or computer (no app store): open
+`saumitraphatak.github.io/chess-coach/site/app.html` and follow the steps
+(Safari → Share → Add to Home Screen on iPhone; Chrome → Install app on Android).
+Once installed, everything except live player lookups and the local Stockfish
+engine works offline.
+
+- `site/manifest.webmanifest`, `site/sw.js`, `site/pwa.js`, `site/app.html`, `site/app-icons/`.
+- `site/sw.js` serves pages, scripts and data network-first with an offline
+  fallback and saves every file in its `CORE` list on install. If you add a new
+  script to `site/index.html`, add it to `CORE` and bump `VERSION`.
