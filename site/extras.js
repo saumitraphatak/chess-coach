@@ -1,3 +1,4 @@
+var safeStore = window.safeStore || (window.safeStore = (function () { try { var s = window.localStorage; s.getItem('x'); return s; } catch (e) { var m = {}; return { getItem: function (k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; } }; } })());
 /*
  * extras.js — 5 creative pages powered by window.CHESS_EXTRAS (extras-data.js):
  *   1. Play Your Own Ghost (2021 / 2023 / Peak 2025 / 2026 Saumitra bots + Bot Arena hook)
@@ -415,7 +416,7 @@
     return u === "saumitraphatak" ? "cc_brilliance_solved" : `cc_brilliance_solved_${u}`;
   }
   function loadBrilSolved() {
-    try { return new Set(JSON.parse(localStorage.getItem(brilStorageKey()) || "[]")); }
+    try { return new Set(JSON.parse(safeStore.getItem(brilStorageKey()) || "[]")); }
     catch (e) { return new Set(); }
   }
   const brilState = {
@@ -430,7 +431,7 @@
     flipOverride: null,
     solved: loadBrilSolved(),
   };
-  function saveBril() { localStorage.setItem(brilStorageKey(), JSON.stringify([...brilState.solved])); }
+  function saveBril() { safeStore.setItem(brilStorageKey(), JSON.stringify([...brilState.solved])); }
   function resetBrilMove() {
     brilState.selectedSq = null; brilState.hintSq = null; brilState.revealed = false;
     brilState.feedback = null; brilState.pvIndex = 0; brilState.pendingPromo = null; brilState.flipOverride = null;

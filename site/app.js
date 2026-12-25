@@ -1,3 +1,4 @@
+var safeStore = window.safeStore || (window.safeStore = (function () { try { var s = window.localStorage; s.getItem('x'); return s; } catch (e) { var m = {}; return { getItem: function (k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; } }; } })());
 (function () {
   const defaultBundle = {
     username: window.CHESS_DATA.full.username,
@@ -57,7 +58,7 @@
   const openingsState = { fmt: "overall", color: "white", mode: "most_played", search: "", sortKey: null, sortDir: -1 };
   const overviewState = {
     heatFmt: "overall",
-    welcomeDismissed: (() => { try { return localStorage.getItem("cc_welcome_dismissed") === "1"; } catch (e) { return false; } })(),
+    welcomeDismissed: (() => { try { return safeStore.getItem("cc_welcome_dismissed") === "1"; } catch (e) { return false; } })(),
   };
   const theaterState = {
     cat: "all",
@@ -79,12 +80,12 @@
   const playbookState = {
     cat: "all",
     fmt: "all",
-    committed: new Set(JSON.parse(localStorage.getItem("cc_playbook_committed") || "[]")),
+    committed: new Set(JSON.parse(safeStore.getItem("cc_playbook_committed") || "[]")),
   };
   function savePlaybook() {
     const uname = (full.username || "saumitraphatak").toLowerCase();
     const key = uname === defaultBundle.username.toLowerCase() ? "cc_playbook_committed" : `cc_playbook_committed_${uname}`;
-    localStorage.setItem(key, JSON.stringify([...playbookState.committed]));
+    safeStore.setItem(key, JSON.stringify([...playbookState.committed]));
   }
   // ---- Puzzle progress (persistent) + spaced repetition (Leitner) ----
   // progress[id] = { solved, attempts, wrong, firstTry, box, lastSeen, due }
@@ -99,14 +100,14 @@
   function loadProgress() {
     const key = progressStorageKey();
     try {
-      const raw = JSON.parse(localStorage.getItem(key) || "null");
+      const raw = JSON.parse(safeStore.getItem(key) || "null");
       if (raw && typeof raw === "object") return raw;
     } catch (e) { /* ignore */ }
     // migrate old solved-only list only for default profile
     const map = {};
     if (key === "cc_puzzle_progress") {
       try {
-        const old = JSON.parse(localStorage.getItem("cc_solved_puzzles") || "[]");
+        const old = JSON.parse(safeStore.getItem("cc_solved_puzzles") || "[]");
         old.forEach((id) => { map[id] = { solved: true, attempts: 1, wrong: 0, firstTry: true, box: 2, lastSeen: Date.now(), due: Date.now() + SRS_INTERVALS[1] * DAY }; });
       } catch (e) { /* ignore */ }
     }
@@ -132,7 +133,7 @@
   const session = { attempts: 0, solved: 0, firstTry: 0, streak: 0, bestStreak: 0 };
 
   function saveProgress() {
-    localStorage.setItem(progressStorageKey(), JSON.stringify(trainerState.progress));
+    safeStore.setItem(progressStorageKey(), JSON.stringify(trainerState.progress));
   }
 
   function progFor(id) {
@@ -779,7 +780,7 @@
 
     const dismissWelcome = () => {
       overviewState.welcomeDismissed = true;
-      try { localStorage.setItem("cc_welcome_dismissed", "1"); } catch (e) { /* ignore */ }
+      try { safeStore.setItem("cc_welcome_dismissed", "1"); } catch (e) { /* ignore */ }
       const wb = document.getElementById("welcome-banner");
       if (wb) wb.remove();
     };
@@ -2783,7 +2784,7 @@
     openingsState.search = ""; openingsState.sortKey = null;
     playbookState.cat = "all"; playbookState.fmt = "all";
     try {
-      playbookState.committed = new Set(JSON.parse(localStorage.getItem(playbookStorageKey()) || "[]"));
+      playbookState.committed = new Set(JSON.parse(safeStore.getItem(playbookStorageKey()) || "[]"));
     } catch (e) { playbookState.committed = new Set(); }
     if (window.ChessExtras && window.ChessExtras.resetState) window.ChessExtras.resetState();
     if (window.ChessCoachChat && window.ChessCoachChat.resetState) window.ChessCoachChat.resetState();
@@ -2887,7 +2888,7 @@
   if (psTour) {
     psTour.addEventListener("click", () => {
       overviewState.welcomeDismissed = false;
-      try { localStorage.removeItem("cc_welcome_dismissed"); } catch (e) { /* ignore */ }
+      try { safeStore.removeItem("cc_welcome_dismissed"); } catch (e) { /* ignore */ }
       navigate("overview");
     });
   }

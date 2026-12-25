@@ -11,6 +11,8 @@
 
   var waitingWorker = null;
   var refreshing = false;
+  // First visit: the new service worker takes control, but that is not an update, so don't reload.
+  var hadController = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', function () {
@@ -33,7 +35,7 @@
     });
 
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (refreshing) return;
+      if (refreshing || !hadController) return;
       refreshing = true;
       location.reload();
     });
