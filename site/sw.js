@@ -33,6 +33,7 @@ const CORE = [
   "chat.js",
   "endgames.js",
   "cinema.js",
+  "salon-3d.js",
   "app.js",
   "pwa.js",
   "manifest.webmanifest",
