@@ -481,11 +481,12 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
       ? { label: "Queenside (O-O-O)", rate: ov.castling.queenside.score_rate, otherLabel: "kingside", otherRate: ov.castling.kingside.score_rate }
       : { label: "Kingside (O-O)", rate: ov.castling.kingside.score_rate, otherLabel: "queenside", otherRate: ov.castling.queenside.score_rate };
     const targetParts = [];
-    if (rp.current_rating) targetParts.push(`${Math.ceil((rp.current_rating + 100) / 50) * 50} Rapid`);
-    if (bl.current_rating) targetParts.push(`${Math.ceil((bl.current_rating + 100) / 50) * 50} Blitz`);
-    const roadTitle = isLive
-      ? `🗓️ Personalized 4-Week Road to ${targetParts.length ? targetParts.join(" / ") : "+100 Elo"}`
-      : "🗓️ Personalized 4-Week Road to 2050+ Rapid / 2000 Blitz";
+    [["Rapid", rp], ["Blitz", bl], ["Bullet", bu]]
+      .filter(([, f]) => f.current_rating)
+      .sort((a, b) => (b[1].games || 0) - (a[1].games || 0))
+      .slice(0, 2)
+      .forEach(([lbl, f]) => targetParts.push(`${Math.ceil((f.current_rating + 100) / 50) * 50} ${lbl}`));
+    const roadTitle = `🗓️ Personalized 4-Week Road to ${targetParts.length ? targetParts.join(" / ") : "+100 Elo"}`;
 
     root.innerHTML = `
       ${!overviewState.welcomeDismissed ? buildWelcomeBanner() : ""}
@@ -592,7 +593,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
             <div class="insight-item">
               <div class="insight-title">
                 <span>2. Dominant Long-Game &amp; Endgame Grinder</span>
-                <span class="tag good">${longRp.score_rate}% Rapid Score</span>
+                <span class="tag good">${longOv.score_rate}% Overall Score</span>
               </div>
               <div class="insight-body">
                 When games reach 36+ moves, your score jumps to <strong>${longRp.score_rate}% in Rapid</strong>, <strong>${longBl.score_rate}% in Blitz</strong>, and <strong>${longOv.score_rate}% overall</strong>—far higher than your sub-35 move games (${medOv.score_rate}%).
@@ -601,10 +602,10 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
             <div class="insight-item">
               <div class="insight-title">
                 <span>3. Lethal 1. c4 English Opening as White</span>
-                <span class="tag good">${c4rp ? c4rp.score_rate : "—"}% in Rapid</span>
+                <span class="tag good">${c4ov ? c4ov.score_rate : "—"}% Overall</span>
               </div>
               <div class="insight-body">
-                While <strong>1. d4</strong> is your workhorse (${d4ov ? d4ov.games.toLocaleString() : "—"} games, ${d4ov ? d4ov.score_rate : "—"}%), your <strong>1. c4 English</strong> scores <strong>${c4ov ? c4ov.score_rate : "—"}% overall</strong> across ${c4ov ? c4ov.games : "—"} games—and a strong <strong>${c4rp ? c4rp.score_rate : "—"}% in Rapid</strong>${(kingsEnglish && fourKnights) ? ` (${kingsEnglish.score_rate}% vs King's English, ${fourKnights.score_rate}% in the Four Knights Quiet Line)` : ""}.
+                While <strong>1. d4</strong> is your workhorse (${d4ov ? d4ov.games.toLocaleString() : "—"} games, ${d4ov ? d4ov.score_rate : "—"}%), your <strong>1. c4 English</strong> scores <strong>${c4ov ? c4ov.score_rate : "—"}% overall</strong> across ${c4ov ? c4ov.games : "—"} games.
               </div>
             </div>
             <div class="insight-item">
@@ -613,7 +614,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
                 <span class="tag good">${ov.castling.queenside.score_rate}% O-O-O</span>
               </div>
               <div class="insight-body">
-                You score <strong>${ov.castling.queenside.score_rate}%</strong> when castling queenside (vs ${ov.castling.kingside.score_rate}% kingside). As Black against 1. d4, <strong>1...c5</strong> scores <strong>${benoniRp ? benoniRp.score_rate : "—"}% in Rapid</strong> and ${benoniOv ? benoniOv.score_rate : "—"}% overall.
+                You score <strong>${ov.castling.queenside.score_rate}%</strong> when castling queenside (vs ${ov.castling.kingside.score_rate}% kingside). As Black against 1. d4, <strong>1...c5</strong> scores <strong>${benoniOv ? benoniOv.score_rate : "—"}% overall</strong>.
               </div>
             </div>`}
           </div>
@@ -678,7 +679,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
                 <span class="tag warn">Actionable Fixes</span>
               </div>
               <div class="insight-body">
-                Patch these high-frequency leaks: ${leak("1. c4 vs the Agincourt Defense", agincourt)}, ${leak("1. d4 d5 as Black in Rapid", d4d5rp)}, ${leak("Smith-Morra Gambit Accepted in Blitz", smithMorra)}, and <strong>Bullet flagging</strong> (${bu.time_trouble.timeout_loss_pct}% of Bullet losses are on time).
+                Patch these high-frequency leaks: ${leak("1. c4 vs the Agincourt Defense", agincourt)}, ${leak(worstBlackOp ? worstBlackOp.name + " as Black" : "your weakest Black defense", worstBlackOp)}, ${leak("Smith-Morra Gambit Accepted in Blitz", smithMorra)}, and <strong>Bullet flagging</strong> (${bu.time_trouble.timeout_loss_pct}% of Bullet losses are on time).
               </div>
             </div>`}
           </div>
@@ -768,7 +769,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
             <div class="insight-title"><span>Week 3: Patch Your Biggest Opening Leaks</span><span class="tag warn">Repertoire</span></div>
             <div class="insight-body">${isLive
               ? `1) Fix your toughest White line${worstWhiteOp ? `: <strong>${esc(worstWhiteOp.name)}</strong> (${worstWhiteOp.score_rate}%)` : ""}; 2) Patch your toughest Black line${worstBlackOp ? `: <strong>${esc(worstBlackOp.name)}</strong> (${worstBlackOp.score_rate}%)` : ""}; 3) Lean harder into your highest-scoring openings in <strong>Openings &amp; Moves</strong>.`
-              : `1) Learn a clean setup vs <strong>the Agincourt (1. c4 e6)</strong>; 2) Against <strong>the Smith-Morra (1. e4 c5 2. d4 cxd4 3. c3)</strong>, switch to the solid <strong>3...Nf6</strong> declined line instead of accepting; 3) Lean into <strong>1...c5 / 1...Nf6</strong> vs 1. d4 in Rapid or tighten your 1...d5 QGD lines.`}</div>
+              : `1) Shore up your weakest White line, <strong>${worstWhiteOp ? esc(worstWhiteOp.name) : "your lowest-scoring opening"}</strong>; 2) Patch your toughest Black defense, <strong>${worstBlackOp ? esc(worstBlackOp.name) : "your weakest reply"}</strong>; 3) Lean into your best structures — <strong>${bestWhiteOp ? esc(bestWhiteOp.name) : "your top White line"}</strong> as White and <strong>${bestBlackOp ? esc(bestBlackOp.name) : "your top Black line"}</strong> as Black.`}</div>
           </div>
           <div class="insight-item action">
             <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">${longOv.score_rate}% overall (36+m)</span></div>
@@ -1296,7 +1297,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         hardRule: "Unless queens are already off the board, treat castling by move 10 as mandatory before starting any pawn storm or flank attack.",
         action: puzzleAction("Practice King Safety →", () => { trainerState.fmt = "all"; trainerState.motif = "King Safety / Check Tactic"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
-      isLive ? {
+      /* overall, not rapid-only */ true ? {
         id: "weaponize-white",
         cat: "openings",
         catLabel: "Openings",
@@ -1319,7 +1320,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         hardRule: "Play 1. c4 more often in Rapid—and whenever Black plays 1...e6, transpose with 2. d4 d5 3. Nc3 into your Queen's Gambit Declined, where you score " + (qgdW ? qgdW.score_rate : 63.8) + "%!",
         action: { label: "Inspect White Openings →", go: () => { openingsState.fmt = "rapid"; openingsState.color = "white"; openingsState.mode = "best"; navigate("openings"); } },
       },
-      isLive ? {
+      /* overall, not rapid-only */ true ? {
         id: "fix-white-leak",
         cat: "openings",
         catLabel: "Openings",
@@ -1342,7 +1343,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         hardRule: "Pick one clean anti-Nimzo move order (3. Nf3 to sidestep ...Bb4, or 3. Nc3 Bb4 4. Qc2) and memorize the first 6 moves so you stop drifting into passive middlegames.",
         action: { label: "Open White Leaks →", go: () => { openingsState.fmt = "rapid"; openingsState.color = "white"; openingsState.mode = "worst"; navigate("openings"); } },
       },
-      isLive ? {
+      /* overall, not rapid-only */ true ? {
         id: "weaponize-black",
         cat: "openings",
         catLabel: "Openings",
@@ -1365,7 +1366,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         hardRule: "Favor active counterplay against 1. d4 (Benoni 1...c5 in Rapid or Slav 2...c6 in Blitz) where your tactical instincts and endgame grinding shine.",
         action: { label: "Inspect Black vs d4 →", go: () => { openingsState.fmt = "rapid"; openingsState.color = "black"; openingsState.mode = "most_played"; navigate("openings"); } },
       },
-      isLive ? {
+      /* overall, not rapid-only */ true ? {
         id: "fix-black-leak",
         cat: "openings",
         catLabel: "Openings",
