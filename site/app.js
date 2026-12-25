@@ -458,8 +458,10 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     const longOv = ov.length_buckets[LONG] || { score_rate: 0, games: 0 };
     const medOv = ov.length_buckets["Medium (20-35 moves)"] || { score_rate: 0 };
 
-    // Pick the best format for tilt stats in live mode (Rapid if >= 20 games, else highest-volume format)
-    const tiltFmt = (!isLive || rp.games >= 20) ? "rapid" : (bl.games >= bu.games ? "blitz" : "bullet");
+    // Pick the player's actual highest-volume format for tilt stats (never bias toward Rapid)
+    const tiltCandidates = [["rapid", rp], ["blitz", bl], ["bullet", bu]];
+    const tiltByVol = tiltCandidates.filter(([, x]) => x && x.games >= 15).sort((a, b) => b[1].games - a[1].games);
+    const tiltFmt = (tiltByVol[0] && tiltByVol[0][0]) || tiltCandidates.sort((a, b) => (b[1].games || 0) - (a[1].games || 0))[0][0];
     const tiltFmtLabel = tiltFmt[0].toUpperCase() + tiltFmt.slice(1);
     const tiltFresh = tilt(tiltFmt, "fresh"), tilt2w = tilt(tiltFmt, "2+ wins"), tilt2l = tilt(tiltFmt, "after 2 losses"), tilt3l = tilt(tiltFmt, "3+ losses");
     const tiltDrop = (tiltFresh != null && tilt3l != null) ? (tiltFresh - tilt3l).toFixed(1) : "—";
@@ -769,8 +771,8 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
               : `1) Learn a clean setup vs <strong>the Agincourt (1. c4 e6)</strong>; 2) Against <strong>the Smith-Morra (1. e4 c5 2. d4 cxd4 3. c3)</strong>, switch to the solid <strong>3...Nf6</strong> declined line instead of accepting; 3) Lean into <strong>1...c5 / 1...Nf6</strong> vs 1. d4 in Rapid or tighten your 1...d5 QGD lines.`}</div>
           </div>
           <div class="insight-item action">
-            <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">${(rp.games >= 10 ? longRp.score_rate : longOv.score_rate)}% long games</span></div>
-            <div class="insight-body">In 36+ move endgames you score <strong>${(rp.games >= 10 ? longRp.score_rate : longOv.score_rate)}%</strong>${isLive ? "" : `, yet Stockfish flags <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong> (${sfR.phase_acpl.endgame} ACPL in Rapid endgames)`}. Drill rook-endgame activity and passed-pawn calculation to convert winning positions cleanly.</div>
+            <div class="insight-title"><span>Week 4: Endgame Conversion Precision</span><span class="tag warn">${longOv.score_rate}% overall (36+m)</span></div>
+            <div class="insight-body">In 36+ move endgames you score <strong>${longOv.score_rate}% overall</strong>${rp.games >= 10 ? ` (${longRp.score_rate}% Rapid)` : ""}${bl.games >= 10 ? ` (${longBl.score_rate}% Blitz)` : ""}${isLive ? "" : `, yet Stockfish flags <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong> (${sfOv.phase_acpl.endgame} overall endgame ACPL: ${sfR.phase_acpl.endgame} Rapid, ${sfB.phase_acpl.endgame} Blitz)`}. Drill rook-endgame activity and passed-pawn calculation to convert winning positions cleanly.</div>
           </div>
         </div>
       </div>
@@ -1157,25 +1159,34 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
 
     const hiRp = findDiff(rp, "+26");
     const hiBl = findDiff(bl, "+26");
-    const loRp = findDiff(rp, "-100 to -26");
-    const bestFmtKey = rp.games >= 30 ? "rapid" : (bl.games >= bu.games ? "blitz" : "bullet");
+    const hiBu = findDiff(bu, "+26");
+    const fmtByVol = [["rapid", rp], ["blitz", bl], ["bullet", bu]].sort((a, b) => (b[1].games || 0) - (a[1].games || 0));
+    const bestFmtKey = fmtByVol[0][0];
     const bestFmt = full.formats[bestFmtKey];
     const bestFmtLbl = bestFmtKey[0].toUpperCase() + bestFmtKey.slice(1);
+    const altFmtKey = fmtByVol[1] && fmtByVol[1][1] && fmtByVol[1][1].games >= 20 ? fmtByVol[1][0] : null;
+    const altFmt = altFmtKey ? full.formats[altFmtKey] : null;
+    const altFmtLbl = altFmtKey ? (altFmtKey[0].toUpperCase() + altFmtKey.slice(1)) : "";
+    const clockFmtKey = rp.games >= bl.games ? "rapid" : "blitz";
+    const clockFmt = full.formats[clockFmtKey];
+    const clockFmtLbl = clockFmtKey[0].toUpperCase() + clockFmtKey.slice(1);
+    const loPrimary = findDiff(bestFmt, "-100 to -26");
     const todSorted = (bestFmt.time_of_day || []).filter((x) => x.games >= 15).slice().sort((a, b) => b.score_rate - a.score_rate);
     const todBest = todSorted[0] || findTod(bestFmt, "Morning");
     const todWorst = todSorted[todSorted.length - 1] || findTod(bestFmt, "Late Night");
-    const eveBl = findTod(bl, "Evening");
+    const altTodSorted = altFmt ? (altFmt.time_of_day || []).filter((x) => x.games >= 15).slice().sort((a, b) => b.score_rate - a.score_rate) : [];
+    const altTodBest = altTodSorted[0] || null;
     const freshF = findTilt(bestFmt, "fresh");
     const twoLF = findTilt(bestFmt, "after 2 losses");
     const threeLF = findTilt(bestFmt, "3+ losses");
     const tiltDelta = +(freshF.score_rate - threeLF.score_rate).toFixed(1);
     const tiltDrops = tiltDelta > 2 && threeLF.games >= 10;
-    const castleSideRp = rp.castling.kingside.score_rate >= rp.castling.queenside.score_rate
-      ? { lbl: "O-O", rate: rp.castling.kingside.score_rate }
-      : { lbl: "O-O-O", rate: rp.castling.queenside.score_rate };
-    const castleSideBl = bl.castling.kingside.score_rate >= bl.castling.queenside.score_rate
-      ? { lbl: "O-O", rate: bl.castling.kingside.score_rate }
-      : { lbl: "O-O-O", rate: bl.castling.queenside.score_rate };
+    const castleSide = (f) => f.castling.kingside.score_rate >= f.castling.queenside.score_rate
+      ? { lbl: "O-O", rate: f.castling.kingside.score_rate }
+      : { lbl: "O-O-O", rate: f.castling.queenside.score_rate };
+    const castleSideRp = castleSide(rp);
+    const castleSideBl = castleSide(bl);
+    const castleSideBu = castleSide(bu);
     const c4Rp = findLine(rp, "white_first", "c4");
     const d4Rp = findLine(rp, "white_first", "d4");
     const qgdW = findLine(rp, "white_lines", "1. d4 d5 2. c4 e6");
@@ -1187,6 +1198,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     const morraBl = findOp(bl, "black", "smith morra gambit accepted");
     const longRp = rp.length_buckets["Long / Endgame (36+ moves)"] || { score_rate: 0 };
     const longBl = bl.length_buckets["Long / Endgame (36+ moves)"] || { score_rate: 0 };
+    const longOv = ov.length_buckets["Long / Endgame (36+ moves)"] || { score_rate: 0 };
     const isLive = !!stockfish.browser_mode;
     const liveBestW = (ov.openings.white.best || [])[0] || null;
     const liveWorstW = (ov.openings.white.worst || [])[0] || null;
@@ -1204,9 +1216,13 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         catLabel: "Mindset & Habits",
         formats: ["rapid", "blitz", "bullet"],
         title: "1. Turn On Zen Mode vs. Higher-Rated Opponents",
-        impact: hiRp.score_rate < 40 || hiBl.score_rate < 40 ? "+70–100 Elo" : "+20–40 Elo",
-        badgeType: hiRp.score_rate < 40 || hiBl.score_rate < 40 ? "bad" : "warn",
-        proof: `Against opponents rated +26 to +100 Elo higher, your score is <strong>${hiRp.score_rate}% in Rapid</strong> (${hiRp.games} games) and <strong>${hiBl.score_rate}% in Blitz</strong> (${hiBl.games} games)—compared to ${loRp.score_rate}% vs slightly lower-rated players.`,
+        impact: [hiRp, hiBl, hiBu].some((x) => x.games >= 10 && x.score_rate < 40) ? "+70–100 Elo" : "+20–40 Elo",
+        badgeType: [hiRp, hiBl, hiBu].some((x) => x.games >= 10 && x.score_rate < 40) ? "bad" : "warn",
+        proof: `Against opponents rated +26 to +100 Elo higher, your score is ${[
+          rp.games >= 10 ? `<strong>${hiRp.score_rate}% in Rapid</strong> (${hiRp.games}g)` : "",
+          bl.games >= 10 ? `<strong>${hiBl.score_rate}% in Blitz</strong> (${hiBl.games}g)` : "",
+          bu.games >= 10 ? `<strong>${hiBu.score_rate}% in Bullet</strong> (${hiBu.games}g)` : "",
+        ].filter(Boolean).join(", ")}—compared to ${loPrimary.score_rate}% vs slightly lower-rated ${bestFmtLbl} players.`,
         hardRule: `Hide opponent ratings (Zen / Focus mode) on ${platformLabel()} so you play the board instead of playing passively against a +50 badge.`,
         action: null,
       },
@@ -1228,17 +1244,17 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         id: "rapid-use-clock",
         cat: "tactics",
         catLabel: "Middlegame & Tactics",
-        formats: ["rapid"],
-        title: rp.time_trouble.low_time_pct >= 25
-          ? "3. Manage Your Rapid Clock to Avoid Time Scramble"
-          : "3. Slow Down in Rapid—Use Your Clock on Critical Moves",
-        impact: rp.time_trouble.low_time_pct >= 25 ? `${rp.time_trouble.low_time_pct}% Low-Time` : "+50–70 Elo",
-        badgeType: rp.time_trouble.low_time_pct >= 25 ? "warn" : "bad",
-        proof: `<strong>${rp.time_trouble.low_time_pct}%</strong> of your ${rp.games.toLocaleString()} Rapid games dip under 15 seconds (${rp.time_trouble.timeout_loss_pct}% timeout losses)${isLive ? "." : `, and your Rapid middlegame ACPL is <strong>${sfR.phase_acpl.middlegame}</strong> vs Blitz (${sfB.phase_acpl.middlegame}).`}`,
-        hardRule: rp.time_trouble.low_time_pct >= 25
-          ? "Simplify or play solid moves earlier so you don't enter complex endgames under 15 seconds."
-          : "Don't leave minutes on the clock while making Blitz-speed oversights. Between moves 11 and 25 in Rapid, force a 30–60 second think on every tactical turning point.",
-        action: puzzleAction("Drill Rapid Blunders →", () => { trainerState.fmt = "rapid"; trainerState.motif = "all"; trainerState.phase = "middlegame"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
+        formats: [clockFmtKey],
+        title: clockFmt.time_trouble.low_time_pct >= 25
+          ? `3. Manage Your ${clockFmtLbl} Clock to Avoid Time Scramble`
+          : `3. Slow Down in ${clockFmtLbl}—Use Your Clock on Critical Moves`,
+        impact: clockFmt.time_trouble.low_time_pct >= 25 ? `${clockFmt.time_trouble.low_time_pct}% Low-Time` : "+50–70 Elo",
+        badgeType: clockFmt.time_trouble.low_time_pct >= 25 ? "warn" : "bad",
+        proof: `<strong>${clockFmt.time_trouble.low_time_pct}%</strong> of your ${clockFmt.games.toLocaleString()} ${clockFmtLbl} games dip under 15 seconds (${clockFmt.time_trouble.timeout_loss_pct}% timeout losses)${isLive ? "." : `, and your middlegame ACPL is <strong>${sfR.phase_acpl.middlegame} in Rapid</strong> vs <strong>${sfB.phase_acpl.middlegame} in Blitz</strong>.`}`,
+        hardRule: clockFmt.time_trouble.low_time_pct >= 25
+          ? `Simplify or play solid moves earlier in ${clockFmtLbl} so you don't enter complex endgames under 15 seconds.`
+          : `Don't leave minutes on the clock while making impulsive oversights. Between moves 11 and 25 in ${clockFmtLbl}, invest extra time on every tactical turning point.`,
+        action: puzzleAction(`Drill ${clockFmtLbl} Blunders →`, () => { trainerState.fmt = clockFmtKey; trainerState.motif = "all"; trainerState.phase = "middlegame"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
       {
         id: "middlegame-3sec",
@@ -1256,11 +1272,11 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         id: "time-of-day",
         cat: "mindset",
         catLabel: "Mindset & Habits",
-        formats: ["rapid", "blitz"],
+        formats: ["rapid", "blitz", "bullet"],
         title: `5. Play Rated Games in Your Peak Window (${todBest.window.split(" (")[0]})`,
         impact: todBest.score_rate - todWorst.score_rate > 3 ? `+${(todBest.score_rate - todWorst.score_rate).toFixed(1)}% Edge` : "+30–40 Elo",
         badgeType: "warn",
-        proof: `In ${bestFmtLbl}, <strong>${esc(todBest.window)}</strong> is your strongest window at <strong>${todBest.score_rate}%</strong> (${todBest.games} games) vs <strong>${esc(todWorst.window)}</strong> at <strong>${todWorst.score_rate}%</strong> (${todWorst.games} games).${bl.games >= 20 ? ` In Blitz, Evening scores <strong>${eveBl.score_rate}%</strong>.` : ""} Check the Activity Heatmap on Overview for your exact best hours.`,
+        proof: `In ${bestFmtLbl}, <strong>${esc(todBest.window)}</strong> is your strongest window at <strong>${todBest.score_rate}%</strong> (${todBest.games} games) vs <strong>${esc(todWorst.window)}</strong> at <strong>${todWorst.score_rate}%</strong> (${todWorst.games} games).${altTodBest ? ` In ${altFmtLbl}, <strong>${esc(altTodBest.window.split(" (")[0])}</strong> leads at <strong>${altTodBest.score_rate}%</strong>.` : ""} Check the Activity Heatmap on Overview for your exact best hours.`,
         hardRule: "Use off-peak hours for tactics, opening review, or unrated warm-ups; save rated sessions for your highest-scoring windows.",
         action: null,
       },
@@ -1268,11 +1284,15 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         id: "castle-by-10",
         cat: "tactics",
         catLabel: "Middlegame & Tactics",
-        formats: ["rapid", "blitz"],
+        formats: bu.games >= 20 ? ["rapid", "blitz", "bullet"] : ["rapid", "blitz"],
         title: "6. Castle Before Launching Any Middlegame Attack",
         impact: "+5–7% Score",
         badgeType: "warn",
-        proof: `You skip castling in <strong>${rp.castling.none.pct}% of Rapid</strong> (${rp.castling.none.score_rate}% score vs ${castleSideRp.rate}% with ${castleSideRp.lbl}) and <strong>${bl.castling.none.pct}% of Blitz</strong> (${bl.castling.none.score_rate}% vs ${castleSideBl.rate}% with ${castleSideBl.lbl})${isLive ? "." : `, fueling <strong>${sfOv.motifs["King Safety / Check Tactic"] || 0} King Safety blunders</strong>.`}`,
+        proof: `You skip castling in ${[
+          rp.games >= 10 ? `<strong>${rp.castling.none.pct}% of Rapid</strong> (${rp.castling.none.score_rate}% vs ${castleSideRp.rate}% ${castleSideRp.lbl})` : "",
+          bl.games >= 10 ? `<strong>${bl.castling.none.pct}% of Blitz</strong> (${bl.castling.none.score_rate}% vs ${castleSideBl.rate}% ${castleSideBl.lbl})` : "",
+          bu.games >= 20 ? `<strong>${bu.castling.none.pct}% of Bullet</strong> (${bu.castling.none.score_rate}% vs ${castleSideBu.rate}% ${castleSideBu.lbl})` : "",
+        ].filter(Boolean).join(", ")}${isLive ? "." : `, fueling <strong>${sfOv.motifs["King Safety / Check Tactic"] || 0} King Safety blunders</strong>.`}`,
         hardRule: "Unless queens are already off the board, treat castling by move 10 as mandatory before starting any pawn storm or flank attack.",
         action: puzzleAction("Practice King Safety →", () => { trainerState.fmt = "all"; trainerState.motif = "King Safety / Check Tactic"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
@@ -1374,9 +1394,9 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         catLabel: "Clock & Endgame",
         formats: ["rapid", "blitz"],
         title: "11. Drag Tough Games Past Move 35—Then Convert Cleanly",
-        impact: `${longRp.score_rate}% Rapid`,
+        impact: `${longOv.score_rate}% Overall`,
         badgeType: "good",
-        proof: `Your wins average <strong>${rp.avg_moves.win} moves</strong> vs losses at <strong>${rp.avg_moves.loss} moves</strong>, and games reaching 36+ moves score <strong>${longRp.score_rate}% in Rapid</strong> and <strong>${longBl.score_rate}% in Blitz</strong>${isLive ? "." : `—yet Stockfish still catches <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong>.`}`,
+        proof: `In ${bestFmtLbl}, your wins average <strong>${bestFmt.avg_moves.win} moves</strong> vs losses at <strong>${bestFmt.avg_moves.loss} moves</strong>; games reaching 36+ moves score <strong>${longOv.score_rate}% overall</strong>${rp.games >= 10 ? ` (${longRp.score_rate}% Rapid)` : ""}${bl.games >= 10 ? ` (${longBl.score_rate}% Blitz)` : ""}${isLive ? "." : `—yet Stockfish still catches <strong>${sfOv.motifs["Endgame Conversion Error"] || 0} endgame conversion errors</strong>.`}`,
         hardRule: "When under pressure, trade into an endgame instead of gambling on a dubious attack; then prioritize rook activity and passed-pawn races to convert cleanly.",
         action: puzzleAction("Drill Endgame Errors →", () => { trainerState.fmt = "all"; trainerState.motif = "Endgame Conversion Error"; trainerState.phase = "all"; trainerState.currentIdx = 0; resetPuzzleInteraction(); navigate("trainer"); }),
       },
