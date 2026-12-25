@@ -68,6 +68,8 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     speed: 850,
     reel: false,
     cinema: false,
+    studyMode: false,
+    studyRevealed: false,
     flipOverride: null,
     timer: null,
     _cacheId: null,
@@ -76,6 +78,16 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
   function stopTheaterTimer() {
     if (theaterState.timer) { clearTimeout(theaterState.timer); theaterState.timer = null; }
     theaterState.playing = false;
+  }
+  function studyStorageKey() {
+    const uname = (full.username || "saumitraphatak").toLowerCase();
+    return uname === defaultBundle.username.toLowerCase() ? "cc_study_notes" : `cc_study_notes_${uname}`;
+  }
+  function loadStudyNotes() {
+    try { return JSON.parse(safeStore.getItem(studyStorageKey()) || "{}") || {}; } catch (e) { return {}; }
+  }
+  function saveStudyNotes(notes) {
+    try { safeStore.setItem(studyStorageKey(), JSON.stringify(notes)); } catch (e) { /* ignore */ }
   }
   const playbookState = {
     cat: "all",
@@ -114,6 +126,44 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     return map;
   }
 
+  const MISS_TAGS = ["Didn't see threat", "Rushed / clock", "Miscalculated", "Tilt / focus"];
+
+  function wpStorageKey() {
+    const uname = (full.username || "saumitraphatak").toLowerCase();
+    return uname === defaultBundle.username.toLowerCase() ? "cc_woodpecker" : `cc_woodpecker_${uname}`;
+  }
+  function defaultWp() {
+    return { active: false, size: 20, round: 1, startedAt: null, ids: [], roundAttempted: {}, history: [] };
+  }
+  function loadWp() {
+    try {
+      const raw = JSON.parse(safeStore.getItem(wpStorageKey()) || "null");
+      return (raw && typeof raw === "object") ? Object.assign(defaultWp(), raw) : defaultWp();
+    } catch (e) { return defaultWp(); }
+  }
+  let wp = loadWp();
+  let wpTimerId = null;
+  function saveWp() {
+    try { safeStore.setItem(wpStorageKey(), JSON.stringify(wp)); } catch (e) { /* ignore */ }
+  }
+  function fmtDuration(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(s / 60);
+    return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }
+  function stopWpTimer() {
+    if (wpTimerId) { clearInterval(wpTimerId); wpTimerId = null; }
+  }
+  function startWpTimer() {
+    stopWpTimer();
+    if (!wp.active || !wp.startedAt || currentPage !== "trainer") return;
+    wpTimerId = setInterval(() => {
+      const el = document.getElementById("wp-timer");
+      if (!el || currentPage !== "trainer" || !wp.active) { stopWpTimer(); return; }
+      el.textContent = fmtDuration((Date.now() - wp.startedAt) / 1000);
+    }, 1000);
+  }
+
   const trainerState = {
     fmt: "all",
     motif: "all",
@@ -137,7 +187,15 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
   }
 
   function progFor(id) {
-    return trainerState.progress[id] || { solved: false, attempts: 0, wrong: 0, firstTry: false, box: 1, lastSeen: 0, due: 0 };
+    return trainerState.progress[id] || { solved: false, attempts: 0, wrong: 0, firstTry: false, box: 1, lastSeen: 0, due: 0, missTag: null };
+  }
+
+  function missTagCounts() {
+    const counts = {};
+    Object.values(trainerState.progress).forEach((p) => {
+      if (p && p.missTag) counts[p.missTag] = (counts[p.missTag] || 0) + 1;
+    });
+    return counts;
   }
 
   function recordAttempt(pz, correct) {
@@ -156,6 +214,10 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
       p.wrong += 1;
       p.box = 1;
       session.streak = 0;
+    }
+    if (wp.active && wp.ids.includes(pz.id) && !(pz.id in wp.roundAttempted)) {
+      wp.roundAttempted[pz.id] = !!correct;
+      saveWp();
     }
     p.lastSeen = Date.now();
     p.due = Date.now() + SRS_INTERVALS[(p.box || 1) - 1] * DAY;
@@ -1733,6 +1795,10 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
   /* ==================== 4. INTERACTIVE TACTICS & BLUNDER LAB ==================== */
   function getFilteredPuzzles() {
     const now = Date.now();
+    if (wp.active && wp.ids && wp.ids.length) {
+      const byId = new Map(stockfish.puzzles.map((p) => [p.id, p]));
+      return wp.ids.map((id) => byId.get(id)).filter(Boolean);
+    }
     return stockfish.puzzles.filter((p) => {
       if (trainerState.fmt !== "all" && p.tc !== trainerState.fmt) return false;
       if (trainerState.motif !== "all" && p.motif !== trainerState.motif) return false;
@@ -1832,6 +1898,40 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         <div class="stat-chip"><span class="stat-k">Best streak</span><span class="stat-v">${session.bestStreak}</span></div>
         <div class="stat-chip"><span class="stat-k">Review due</span><span class="stat-v">${dueCount()}</span></div>
       </div>
+
+      ${(() => {
+        const wpDone = Object.keys(wp.roundAttempted || {}).length;
+        const wpOk = Object.values(wp.roundAttempted || {}).filter(Boolean).length;
+        const wpElapsed = wp.active && wp.startedAt ? fmtDuration((Date.now() - wp.startedAt) / 1000) : "00:00";
+        return `
+        <div class="woodpecker-bar">
+          <div class="wp-stats">
+            <span style="font-weight:700">🪵 Woodpecker Cycle</span>
+            ${wp.active ? `
+              <span>Round <strong>${wp.round}</strong></span>
+              <span>Progress <strong>${wpDone} / ${wp.ids.length}</strong></span>
+              <span>Accuracy <strong>${wpDone ? Math.round((wpOk / wpDone) * 100) : 0}%</strong></span>
+              <span>Time <strong class="mono" id="wp-timer">${wpElapsed}</strong></span>
+            ` : `<span style="color:var(--text-muted)">Repeat the exact same set faster each round to lock in tactical patterns.</span>`}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            ${!wp.active ? `
+              <select class="select-box" id="wp-size-sel" style="padding:4px 8px;font-size:12px" aria-label="Woodpecker set size">
+                ${[20, 30, 50].map((n) => `<option value="${n}" ${wp.size === n ? "selected" : ""}>${n} puzzles</option>`).join("")}
+                <option value="9999" ${wp.size >= 999 ? "selected" : ""}>All filtered</option>
+              </select>
+              <button class="btn primary tiny" id="wp-start">Start Cycle</button>
+            ` : `
+              <button class="btn primary tiny" id="wp-next-round">Finish Round ${wp.round} →</button>
+              <button class="btn tiny" id="wp-exit">Exit Cycle</button>
+            `}
+          </div>
+          ${wp.history && wp.history.length ? `
+            <div class="wp-history">
+              ${wp.history.map((h) => `<span class="wp-round-chip">R${h.round}: <strong>${h.accuracy}%</strong> (${h.solved}/${h.total}) • ${fmtDuration(h.timeSec)}</span>`).join("")}
+            </div>` : ""}
+        </div>`;
+      })()}
 
       <div class="controls-row">
         <div class="seg-group" id="tr-fmt-seg">
@@ -1941,6 +2041,15 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
               </div>
             `}
 
+            ${(progFor(pz.id).wrong > 0 || (trainerState.feedback && trainerState.feedback.type === "error") || trainerState.revealed) ? (() => {
+              const curTag = progFor(pz.id).missTag || "";
+              return `
+              <div class="miss-tag-bar">
+                <span class="miss-tag-label">Why did you miss it?</span>
+                ${MISS_TAGS.map((t) => `<button class="miss-tag-btn ${curTag === t ? "active" : ""}" data-miss-tag="${esc(t)}">${esc(t)}</button>`).join("")}
+              </div>`;
+            })() : ""}
+
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
               ${!trainerState.revealed ? `
                 <button class="btn amber" id="btn-hint">💡 Hint</button>
@@ -1972,8 +2081,11 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
             ${(() => {
               const acc = motifAccuracy();
               const rows = Object.entries(acc).sort((a, b) => b[1].seen - a[1].seen);
-              if (!rows.length) return "";
+              const tagRows = Object.entries(missTagCounts()).sort((a, b) => b[1] - a[1]);
+              const maxTag = Math.max(...tagRows.map((x) => x[1]), 1);
+              if (!rows.length && !tagRows.length) return "";
               return `
+                ${rows.length ? `
                 <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
                   <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px">Your accuracy by motif</div>
                   <div class="bar-list">
@@ -1989,7 +2101,21 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
                         </div>`;
                     }).join("")}
                   </div>
-                </div>`;
+                </div>` : ""}
+                ${tagRows.length ? `
+                <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+                  <div style="font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:8px">Why you miss tactics</div>
+                  <div class="bar-list">
+                    ${tagRows.map(([t, cnt]) => `
+                      <div class="bar-row">
+                        <div class="bar-top">
+                          <span class="bar-label">${esc(t)}</span>
+                          <span class="bar-val"><strong>${cnt}</strong></span>
+                        </div>
+                        <div class="bar-track"><div class="bar-fill amber" style="width:${Math.round((cnt / maxTag) * 100)}%"></div></div>
+                      </div>`).join("")}
+                  </div>
+                </div>` : ""}`;
             })()}
           </div>
         </div>
@@ -2009,8 +2135,46 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     document.getElementById("tr-phase-sel").addEventListener("change", (e) => {
       trainerState.phase = e.target.value; trainerState.currentIdx = 0; resetPuzzleInteraction(); renderTrainerPage();
     });
+    const wpSizeSel = document.getElementById("wp-size-sel");
+    if (wpSizeSel) wpSizeSel.addEventListener("change", (e) => { wp.size = parseInt(e.target.value, 10) || 20; saveWp(); });
+    const wpStart = document.getElementById("wp-start");
+    if (wpStart) wpStart.addEventListener("click", () => {
+      const pool = getFilteredPuzzles();
+      if (!pool.length) return;
+      const n = Math.min(pool.length, wp.size >= 999 ? pool.length : wp.size);
+      wp.active = true; wp.round = 1; wp.startedAt = Date.now();
+      wp.ids = pool.slice(0, n).map((p) => p.id);
+      wp.roundAttempted = {};
+      saveWp();
+      trainerState.currentIdx = 0; resetPuzzleInteraction(); renderTrainerPage();
+    });
+    const wpNextRound = document.getElementById("wp-next-round");
+    if (wpNextRound) wpNextRound.addEventListener("click", () => {
+      const okCnt = Object.values(wp.roundAttempted || {}).filter(Boolean).length;
+      const timeSec = wp.startedAt ? Math.round((Date.now() - wp.startedAt) / 1000) : 0;
+      wp.history = (wp.history || []).concat([{ round: wp.round, timeSec, solved: okCnt, total: wp.ids.length, accuracy: wp.ids.length ? Math.round((okCnt / wp.ids.length) * 100) : 0 }]);
+      wp.round += 1; wp.startedAt = Date.now(); wp.roundAttempted = {};
+      saveWp();
+      trainerState.currentIdx = 0; resetPuzzleInteraction(); renderTrainerPage();
+    });
+    const wpExit = document.getElementById("wp-exit");
+    if (wpExit) wpExit.addEventListener("click", () => {
+      stopWpTimer(); wp.active = false; wp.startedAt = null; saveWp(); renderTrainerPage();
+    });
+    startWpTimer();
 
     if (!pz) return;
+
+    root.querySelectorAll("[data-miss-tag]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const p = progFor(pz.id);
+        const tag = b.dataset.missTag;
+        p.missTag = p.missTag === tag ? null : tag;
+        trainerState.progress[pz.id] = p;
+        saveProgress();
+        renderTrainerPage();
+      });
+    });
 
     // Offline game link guard
     const gl = document.getElementById("game-link");
@@ -2334,17 +2498,26 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
       ChessUI.renderBoard(boardEl, { fen: cur.fen, flipped, lastMove: cur.lastMove, arrows });
     }
 
-    // Eval bar
-    const wp = theaterEvalPct(cur.evalCp, cur.isMate);
+    // Eval bar (hidden during Engine-Off Study Mode until revealed)
+    const hideEval = theaterState.studyMode && !theaterState.studyRevealed;
+    const evPct = theaterEvalPct(cur.evalCp, cur.isMate);
     const whiteFill = document.getElementById("th-eval-white");
     const evalBar = document.getElementById("th-eval-bar");
     const evalLbl = document.getElementById("th-eval-lbl");
-    if (evalBar) evalBar.classList.toggle("flipped", flipped);
-    if (whiteFill) whiteFill.style.height = wp + "%";
+    if (evalBar) {
+      evalBar.classList.toggle("flipped", flipped);
+      evalBar.classList.toggle("study-hidden", hideEval);
+    }
+    if (whiteFill) whiteFill.style.height = (hideEval ? 50 : evPct) + "%";
     if (evalLbl) {
-      evalLbl.textContent = fmtTheaterEval(cur.evalCp, cur.isMate);
-      const whiteWinning = (cur.evalCp || 0) >= 0;
-      evalLbl.className = "eval-label " + (whiteWinning ? "w-lead" : "b-lead");
+      if (hideEval) {
+        evalLbl.textContent = "?";
+        evalLbl.className = "eval-label";
+      } else {
+        evalLbl.textContent = fmtTheaterEval(cur.evalCp, cur.isMate);
+        const whiteWinning = (cur.evalCp || 0) >= 0;
+        evalLbl.className = "eval-label " + (whiteWinning ? "w-lead" : "b-lead");
+      }
     }
 
     // Captured pieces
@@ -2368,13 +2541,32 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     const playBtn = document.getElementById("th-play");
     if (playBtn) playBtn.textContent = theaterState.playing ? "⏸ Pause" : "▶ Play";
 
-    // Live commentary bar
+    // Live commentary bar (spoiler-free in Study Mode until revealed)
     const commEl = document.getElementById("th-commentary");
     if (commEl && cur.comment) {
-      const c = cur.comment;
-      const tagCls = c.kind === "mate" ? "good" : c.kind === "key" ? "warn" : c.kind === "warn" ? "bad" : "info";
-      commEl.className = "theater-commentary " + (c.kind || "");
-      commEl.innerHTML = `<span class="tag ${tagCls}">${esc(c.badge)}</span> <span>${esc(c.text)}</span>`;
+      if (hideEval) {
+        commEl.className = "theater-commentary";
+        commEl.innerHTML = `<span class="tag info">Study Mode</span> <span>Move ${curMoveNum}: ${cur.san ? esc(cur.san) : "Start"} — think first, then reveal eval.</span>`;
+      } else {
+        const c = cur.comment;
+        const tagCls = c.kind === "mate" ? "good" : c.kind === "key" ? "warn" : c.kind === "warn" ? "bad" : "info";
+        commEl.className = "theater-commentary " + (c.kind || "");
+        commEl.innerHTML = `<span class="tag ${tagCls}">${esc(c.badge)}</span> <span>${esc(c.text)}</span>`;
+      }
+    }
+
+    // Sync Study Mode note box for the active ply
+    const studyTa = document.getElementById("th-study-note");
+    const studyCritBtn = document.getElementById("th-study-crit");
+    if (studyTa || studyCritBtn) {
+      const allNotes = loadStudyNotes();
+      const gNotes = allNotes[game.id] || {};
+      const entry = gNotes[theaterState.ply] || { critical: false, text: "" };
+      if (studyTa) studyTa.value = entry.text || "";
+      if (studyCritBtn) {
+        studyCritBtn.classList.toggle("active", !!entry.critical);
+        studyCritBtn.textContent = entry.critical ? "⭐ Critical Moment" : "☆ Mark Critical";
+      }
     }
 
     // Highlight active move in tape without re-rendering
@@ -2477,6 +2669,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn ${theaterState.studyMode ? "reel-on" : ""}" id="th-study" title="Hide eval bar and annotate moves yourself first">🙈 ${theaterState.studyMode ? "Study Mode: ON" : "Study Mode"}</button>
           <button class="btn" id="th-sound" title="Toggle board sound (M)">${soundOn ? "🔊 Sound" : "🔇 Muted"}</button>
           <button class="btn ${theaterState.cinema ? "reel-on" : ""}" id="th-cinema" title="Expand board into focused Cinema Mode (C)">🎬 ${theaterState.cinema ? "Exit Cinema" : "Cinema Mode"}</button>
           <button class="btn" id="th-random">🎲 Random</button>
@@ -2526,6 +2719,36 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
           </div>
 
           <div class="theater-commentary" id="th-commentary"></div>
+
+          ${theaterState.studyMode ? (() => {
+            const allNotes = loadStudyNotes();
+            const gNotes = allNotes[game.id] || {};
+            const curEntry = gNotes[theaterState.ply] || { critical: false, text: "" };
+            const savedEntries = Object.entries(gNotes)
+              .filter(([, v]) => v && (v.critical || (v.text && v.text.trim())))
+              .sort((a, b) => Number(a[0]) - Number(b[0]));
+            return `
+            <div class="study-panel">
+              <div class="study-panel-head">
+                <span>📝 Engine-Off Reflection (Botvinnik Method)</span>
+                <button class="btn tiny" id="th-study-reveal">${theaterState.studyRevealed ? "🙈 Hide Eval Again" : "👁️ Reveal Eval &amp; Key Moment"}</button>
+              </div>
+              <textarea class="study-textarea" id="th-study-note" placeholder="What were you calculating here? What is your opponent's threat or plan?"></textarea>
+              <div class="study-actions">
+                <button class="btn tiny ${curEntry.critical ? "amber" : ""}" id="th-study-crit">${curEntry.critical ? "⭐ Critical Moment" : "☆ Mark Critical"}</button>
+                <button class="btn primary tiny" id="th-study-save">Save Note</button>
+                ${theaterState.studyRevealed && game.key_ply ? `<span class="tag warn">Actual key moment: Move ${Math.ceil(game.key_ply / 2)}</span>` : ""}
+              </div>
+              ${savedEntries.length ? `
+                <div class="study-notes-list">
+                  ${savedEntries.map(([pl, v]) => `
+                    <div class="study-note-item" data-jump-ply="${pl}">
+                      <span>${v.critical ? "⭐ " : ""}<strong>Move ${Math.ceil(Number(pl) / 2)}:</strong> ${esc(v.text || "Marked as critical moment")}</span>
+                      <span style="color:var(--text-dim)">→</span>
+                    </div>`).join("")}
+                </div>` : ""}
+            </div>`;
+          })() : ""}
 
           <input type="range" class="theater-scrubber" id="th-scrubber" min="0" max="${maxPly}" value="${theaterState.ply}" aria-label="Scrub game moves" />
 
@@ -2673,6 +2896,35 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
         if (next) ChessUI.playSound("move");
       }
     });
+    const thStudy = document.getElementById("th-study");
+    if (thStudy) thStudy.addEventListener("click", () => {
+      theaterState.studyMode = !theaterState.studyMode;
+      theaterState.studyRevealed = false;
+      renderTheaterPage();
+    });
+    const thStudyReveal = document.getElementById("th-study-reveal");
+    if (thStudyReveal) thStudyReveal.addEventListener("click", () => {
+      theaterState.studyRevealed = !theaterState.studyRevealed;
+      renderTheaterPage();
+    });
+    const saveCurStudyNote = (toggleCrit) => {
+      const allNotes = loadStudyNotes();
+      const gNotes = allNotes[game.id] || (allNotes[game.id] = {});
+      const curEntry = gNotes[theaterState.ply] || { critical: false, text: "" };
+      const ta = document.getElementById("th-study-note");
+      if (ta) curEntry.text = ta.value.trim();
+      if (toggleCrit) curEntry.critical = !curEntry.critical;
+      gNotes[theaterState.ply] = curEntry;
+      saveStudyNotes(allNotes);
+      renderTheaterPage();
+    };
+    const thStudyCrit = document.getElementById("th-study-crit");
+    if (thStudyCrit) thStudyCrit.addEventListener("click", () => saveCurStudyNote(true));
+    const thStudySave = document.getElementById("th-study-save");
+    if (thStudySave) thStudySave.addEventListener("click", () => saveCurStudyNote(false));
+    root.querySelectorAll("[data-jump-ply]").forEach((el) => {
+      el.addEventListener("click", () => setPly(parseInt(el.dataset.jumpPly, 10), true));
+    });
     document.getElementById("th-cinema").addEventListener("click", () => {
       theaterState.cinema = !theaterState.cinema;
       renderTheaterPage();
@@ -2783,6 +3035,7 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
 
   function applyProfile(bundle) {
     stopTheaterTimer();
+    stopWpTimer();
     window.CHESS_DATA = bundle.data;
     window.CHESS_ACTIVITY = bundle.activity;
     window.CHESS_EXTRAS = bundle.extras;
@@ -2793,11 +3046,12 @@ var safeStore = window.safeStore || (window.safeStore = (function () { try { var
     isDefaultProfile = !!bundle.isDefault;
 
     overviewState.heatFmt = "overall";
-    theaterState.cat = "all"; theaterState.idx = 0; theaterState.ply = 0;
+    theaterState.cat = "all"; theaterState.idx = 0; theaterState.ply = 0; theaterState.studyRevealed = false;
     theaterState._cacheId = null; theaterState._cachePos = []; theaterState.flipOverride = null;
     trainerState.fmt = "all"; trainerState.motif = "all"; trainerState.phase = "all"; trainerState.status = "all"; trainerState.currentIdx = 0;
     trainerState.flipOverride = null;
     trainerState.progress = loadProgress();
+    wp = loadWp();
     session.attempts = 0; session.solved = 0; session.firstTry = 0; session.streak = 0; session.bestStreak = 0;
     engine.eval = null;
     resetPuzzleInteraction();
