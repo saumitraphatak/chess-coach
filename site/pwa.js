@@ -31,8 +31,145 @@
     show('[data-pwa-ios]', !standalone && isIOS);
     show('[data-pwa-android]', !standalone && isAndroid && !deferred);
     show('[data-pwa-desktop]', !standalone && !isIOS && !isAndroid && !deferred);
+    renderPanels();
   }
 
+
+  /* ---------- On-page "Get the app" panel: <section data-pwa-panel data-name=".." ...> ---------- */
+  var ICON = {
+    share: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></svg>',
+    dots: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+    kebab: '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
+    add: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>'
+  };
+  var PANEL_KEY = 'pwa-panel-dismissed';
+  function panelDismissed() {
+    try { var t = +localStorage.getItem(PANEL_KEY); return t && (Date.now() - t) < 30 * 864e5; } catch (e) { return false; }
+  }
+  var browser = /CriOS/.test(ua) ? 'chrome' : /FxiOS/.test(ua) ? 'firefox' : /EdgiOS/.test(ua) ? 'edge' : 'safari';
+  function key(icon, label) { return '<span class="pp-key">' + (icon ? ICON[icon] : '') + (label ? '<span>' + label + '</span>' : '') + '</span>'; }
+  function steps(list) { return '<ol class="pp-steps">' + list.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol>'; }
+
+  function panelBody(name, url) {
+    if (deferred && !isIOS) {
+      return '<button type="button" class="pp-install" data-pwa-install-now>📲 Install ' + name + '</button>' +
+        '<p class="pp-small">One tap. It appears on your home screen like any other app.</p>';
+    }
+    if (isIOS) {
+      if (browser === 'safari') {
+        return steps([
+          'Tap ' + key('dots') + ' next to the address bar at the bottom of the screen <em>(on older iPhones, tap ' + key('share') + ' in the toolbar and skip to step 3)</em>',
+          'Tap ' + key('share', 'Share'),
+          'Scroll down and tap ' + key('add', 'Add to Home Screen'),
+          'Tap <strong>Add</strong> in the top corner'
+        ]) + '<div class="pp-pointer pp-pointer-down" aria-hidden="true">The ' + ICON.dots + ' button is down here ↓</div>';
+      }
+      return steps([
+        'Tap ' + key('share') + ' in the address bar ' + (browser === 'chrome' ? '(or ' + key('dots') + ' → <strong>Share</strong>)' : '(or the menu → <strong>Share</strong>)'),
+        'Scroll down and tap ' + key('add', 'Add to Home Screen'),
+        'Tap <strong>Add</strong>'
+      ]);
+    }
+    if (isAndroid) {
+      return steps([
+        'Tap ' + key('kebab') + ' at the top right of Chrome',
+        'Tap ' + key('add', 'Install app') + ' <em>(may say “Install and create shortcut” or “Add to Home screen”)</em>',
+        'Tap <strong>Install</strong>'
+      ]);
+    }
+    return '<p class="pp-text">Open this page on your phone and you’ll see a one-tap install button (Android) or three quick steps (iPhone).</p>' +
+      '<button type="button" class="pp-install pp-copy" data-pwa-copy="' + url + '">📋 Copy the link to send to your phone</button>' +
+      '<p class="pp-small">On a computer, Chrome and Edge can also install it: look for the install icon at the right end of the address bar.</p>';
+  }
+
+  var panelCss = false;
+  function renderPanels() {
+    each('[data-pwa-panel]', function (el) {
+      if (standalone || panelDismissed()) { el.hidden = true; return; }
+      var d = el.dataset;
+      if (!panelCss) {
+        panelCss = true;
+        var css = document.createElement('style');
+        css.textContent =
+          '[data-pwa-panel]{scroll-margin-top:90px}' +
+          '.pp-card{position:relative;max-width:760px;margin:0 auto;padding:22px clamp(18px,4vw,30px) 24px;border-radius:18px;border:1px solid var(--pp-border);background:var(--pp-bg);color:var(--pp-fg);box-shadow:0 10px 30px rgba(0,0,0,.10);font-family:var(--pp-font,inherit)}' +
+          '.pp-head{display:flex;gap:14px;align-items:center;margin-bottom:14px}' +
+          '.pp-head img{width:56px;height:56px;border-radius:13px;flex:none}' +
+          '.pp-head h2{margin:0;font-size:clamp(20px,4.5vw,26px);line-height:1.2;color:var(--pp-fg)}' +
+          '.pp-head p{margin:4px 0 0;font-size:14px;opacity:.75}' +
+          '.pp-steps{margin:0;padding:0;list-style:none;counter-reset:pp}' +
+          '.pp-steps li{counter-increment:pp;position:relative;padding:10px 0 10px 44px;font-size:16px;line-height:1.6;border-top:1px solid var(--pp-border)}' +
+          '.pp-steps li:first-child{border-top:0}' +
+          '.pp-steps li:before{content:counter(pp);position:absolute;left:0;top:10px;width:30px;height:30px;border-radius:50%;background:var(--pp-accent);color:var(--pp-accent-fg);display:grid;place-items:center;font-weight:700;font-size:15px}' +
+          '.pp-steps em{opacity:.7;font-size:14px}' +
+          '.pp-key{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;padding:3px 10px;margin:0 2px;border-radius:9px;border:1px solid var(--pp-border);background:var(--pp-key);font-weight:600;font-size:15px;line-height:1.3}' +
+          '.pp-key svg{flex:none}' +
+          '.pp-install{display:inline-flex;align-items:center;gap:10px;padding:16px 28px;border:0;border-radius:999px;background:var(--pp-accent);color:var(--pp-accent-fg);font-weight:700;font-size:18px;line-height:1;font-family:inherit;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.18)}' +
+          '.pp-install:hover{filter:brightness(.93)}' +
+          '.pp-copy{font-size:15px;padding:12px 20px}' +
+          '.pp-small,.pp-text{margin:12px 0 0;font-size:14px;line-height:1.6;opacity:.8}.pp-text{font-size:16px;opacity:1;margin-top:0}' +
+          '.pp-pointer{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:700;font-size:14px;color:var(--pp-accent)}' +
+          '.pp-pointer-down{animation:pp-bob 1.4s ease-in-out infinite}@keyframes pp-bob{50%{transform:translateY(6px)}}' +
+          '.pp-x{display:block;margin:14px 0 -8px auto;border:0;background:none;color:inherit;opacity:.55;font-size:13px;font-family:inherit;cursor:pointer;padding:6px}' +
+          '.pp-flash{animation:pp-flash 1.6s ease-out}@keyframes pp-flash{0%,30%{box-shadow:0 0 0 4px var(--pp-accent),0 10px 30px rgba(0,0,0,.1)}100%{box-shadow:0 10px 30px rgba(0,0,0,.1)}}' +
+          '@media (prefers-reduced-motion:reduce){.pp-pointer-down,.pp-flash{animation:none}}@media print{[data-pwa-panel]{display:none}}';
+        document.head.appendChild(css);
+      }
+      var vars = { '--pp-bg': d.bg || '#ffffff', '--pp-fg': d.fg || '#1c1c1a', '--pp-accent': d.accent || '#9a3833', '--pp-accent-fg': d.accentFg || '#ffffff', '--pp-border': d.border || 'rgba(0,0,0,.12)', '--pp-key': d.key || 'rgba(0,0,0,.05)', '--pp-font': d.font || 'inherit' };
+      var style = Object.keys(vars).map(function (k) { return k + ':' + vars[k]; }).join(';');
+      el.hidden = false;
+      el.innerHTML = '<div class="pp-card" style="' + style + '">' +
+        '<div class="pp-head">' + (d.icon ? '<img alt="" src="' + d.icon + '">' : '') +
+        '<div><h2>Get ' + (d.name || 'the app') + ' on your phone</h2><p>Free · opens from your home screen · works offline · no app store</p></div></div>' +
+        panelBody(d.name || 'the app', d.url || location.href) +
+        '<button type="button" class="pp-x" data-pwa-panel-close>Not now ✕</button></div>';
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target : null;
+    if (!t) return;
+    var now = t.closest('[data-pwa-install-now]');
+    if (now && deferred) {
+      deferred.prompt();
+      deferred.userChoice.finally(function () { deferred = null; refresh(); });
+      return;
+    }
+    var cta = t.closest('[data-pwa-cta]');
+    if (cta) {
+      if (deferred && !isIOS) {                 // Android / desktop Chrome: install straight away
+        e.preventDefault();
+        deferred.prompt();
+        deferred.userChoice.finally(function () { deferred = null; refresh(); });
+        return;
+      }
+      var sec0 = document.getElementById('get-app');
+      if (sec0 && sec0.hasAttribute('data-pwa-panel')) {
+        e.preventDefault();
+        if (sec0.hidden) {                      // dismissed earlier: the visitor is asking again, so show it
+          try { localStorage.removeItem(PANEL_KEY); } catch (err) {}
+          renderPanels();
+        }
+        sec0.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        var card = sec0.querySelector('.pp-card');
+        if (card) { card.classList.remove('pp-flash'); void card.offsetWidth; card.classList.add('pp-flash'); }
+        return;
+      }
+    }
+    var close = t.closest('[data-pwa-panel-close]');
+    if (close) {
+      try { localStorage.setItem(PANEL_KEY, String(Date.now())); } catch (err) {}
+      var sec = close.closest('[data-pwa-panel]'); if (sec) sec.hidden = true;
+      return;
+    }
+    var copy = t.closest('[data-pwa-copy]');
+    if (copy) {
+      var link = copy.getAttribute('data-pwa-copy');
+      var done = function () { copy.textContent = '✓ Link copied'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, function () { window.prompt('Copy this link:', link); });
+      else window.prompt('Copy this link:', link);
+    }
+  });
 
   /* ---------- "Get the app" banner (home pages: <script ... data-banner>) ---------- */
   var KEY = 'pwa-banner-dismissed';
@@ -45,6 +182,7 @@
     if (!script || !script.hasAttribute('data-banner') || standalone || dismissedRecently()) return;
     if (!(isIOS || isAndroid || deferred)) return;            // phones, or a browser that can install
     if (document.getElementById('pwa-banner')) return;
+    if (document.querySelector('[data-pwa-panel]:not([hidden])')) return;   // the on-page panel already explains it
     var d = script.dataset;
     var bg = d.bannerBg || '#18242d', fg = d.bannerFg || '#ffffff';
     var accent = d.bannerAccent || '#9a3833', accentFg = d.bannerAccentFg || '#ffffff';
