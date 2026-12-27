@@ -1700,3 +1700,21 @@ button.arena-chip.sel { border-color: var(--amber); background: rgba(212, 168, 8
   background: #14110e;
   border: 1px solid var(--border-subtle);
 }
+
+/* Accessibility skip link */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 1000;
+  padding: 8px 14px;
+  background: var(--amber, #d4a853);
+  color: #17120a;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  border-radius: 0 0 8px 0;
+}
+.skip-link:focus {
+  left: 0;
+}

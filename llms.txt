@@ -1,0 +1,21 @@
+# Chess Coach
+
+> Interactive personal chess analysis web app for Chess.com and Lichess players, built by Saumitra Phatak.
+
+## URL
+- App: https://saumitraphatak.github.io/chess-coach/site/
+
+## Features
+- Live archive lookup for any Chess.com or Lichess username (Last 12 mo, 24 mo, or All Time)
+- Rapid, Blitz, and Bullet format breakdowns
+- Openings & Moves explorer, Tactics & Blunder Lab, Endgame Lab
+- Bot Arena, Play a Bot, and Play Your Ghost
+- Game Theater with cinema mode and interactive 3D diorama stage
+- Chess DNA, Rivals, and Career Wrapped
+
+## Author & Related Sites
+- Portfolio: https://www.curious96.com/
+- AMO Toolkit: https://amotoolkit.com/
+- Siyahi Poetry: https://saumitraphatak.github.io/siyahi-poetry/
+- Curious Writings: https://saumitraphatak.github.io/curious-writings/
+- RealWorld Academy: https://saumitraphatak.github.io/realworld-academy/
